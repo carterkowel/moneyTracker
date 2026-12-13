@@ -1,11 +1,11 @@
 import io
-import os
 import dash
 import pandas as pd
 from dash import html, Input, Output, State, callback
-from contextlib import redirect_stdout
+from dash.exceptions import PreventUpdate
 
-from utils import process_uploaded_statements, update_root_csv, assign_categories, assign_necessities, read_root_csv, PERSONAL_DIR
+from config.settings import DEMO_MODE
+from utils import process_uploaded_statements, update_root_csv, assign_categories, assign_necessities, read_root_csv, write_root_csv
 from .components import load_card_currentness, load_root_table
 
 def render_summary_and_table(is_editor_mode):
@@ -18,14 +18,20 @@ def render_summary_and_table(is_editor_mode):
 
 def save_table_to_csv(table_data):
     """Save edited table data to root.csv and re-assign necessities."""
+    if not table_data:
+        raise ValueError("there are no rows to save.")
+
     df = pd.DataFrame(table_data)
 
-    root_csv_path = os.path.join(PERSONAL_DIR, "root.csv")
+    if "Amount" in df.columns:
+        amounts = pd.to_numeric(df["Amount"], errors="coerce")
+        not_numbers = df["Amount"].notna() & (df["Amount"] != "") & amounts.isna()
+        if not_numbers.any():
+            raise ValueError(f"some amounts aren't numbers, such as '{df.loc[not_numbers, 'Amount'].iloc[0]}'.")
+        df["Amount"] = amounts
 
     df = assign_necessities(df)
-    df.to_csv(root_csv_path, index=False)
-    if "Amount" in df.columns:
-        df["Amount"] = pd.to_numeric(df["Amount"], errors="coerce")
+    write_root_csv(df)
     return read_root_csv()
 
 def get_triggered_id():
@@ -42,16 +48,21 @@ def get_triggered_id():
     prevent_initial_call=True
 )
 def handle_file_upload(list_of_contents, list_of_names):
+    # The upload box is disabled in demo mode, but the callback can still be called directly
+    if DEMO_MODE:
+        raise PreventUpdate
+
     if not list_of_contents:
-        return "⚠️ No files uploaded.", None
+        return "No files uploaded.", None
 
     try:
-        df, output_msg = process_uploaded_statements(list_of_contents, list_of_names)
+        df, report = process_uploaded_statements(list_of_contents, list_of_names)
         if df is None or df.empty:
-            return f"{output_msg}\n⚠️ No valid transactions extracted.", None
-        return output_msg, df.to_json(date_format='iso', orient='split')
+            return f"{report}\nNo transactions were read.", None
+        report += "\n\nTo add these to your data, click 'Upload & Auto-Categorize Processed Transactions' below."
+        return report, df.to_json(date_format='iso', orient='split')
     except Exception as e:
-        return f"⚠️ Error processing uploaded files: {e}", None
+        return f"Error processing uploaded files: {e}", None
 
 
 @callback(
@@ -62,23 +73,21 @@ def handle_file_upload(list_of_contents, list_of_names):
     prevent_initial_call=True
 )
 def run_statement_updater(n_clicks, stored_df_json):
-    f = io.StringIO()
+    if DEMO_MODE:
+        raise PreventUpdate
+
     try:
         if stored_df_json is None:
             return html.Div(
-                "⚠️ No data to update. Please process statements first.", 
+                "⚠️ No data to update. Please process statements first.",
                 style={'color':'orange'}
             ), dash.no_update
 
-        df = pd.read_json(stored_df_json, orient='split')
-        with redirect_stdout(f):
-            script_dir = os.path.dirname(os.path.abspath(__file__))
-            root_csv_path = os.path.join(PERSONAL_DIR, "root.csv")
-
-            categorized_df = assign_categories(df)
-            full_categorized_df = assign_necessities(categorized_df)
-            update_root_csv(root_csv_path, full_categorized_df)
-        return html.Pre(f.getvalue()), True
+        df = pd.read_json(io.StringIO(stored_df_json), orient='split')
+        categorized_df = assign_categories(df)
+        full_categorized_df = assign_necessities(categorized_df)
+        report = update_root_csv(full_categorized_df)
+        return html.Pre(report), True
     except Exception as e:
         return html.Div(f"⚠️ Error while updating root CSV: {e}", style={'color':'red'}), dash.no_update
 
@@ -92,16 +101,15 @@ def run_statement_updater(n_clicks, stored_df_json):
     Input('confirm-save-btn', 'n_clicks'),
     Input('discard-changes-btn', 'n_clicks'),
     Input('csv-updated-flag', 'data'),
-    Input('url', 'pathname'),
     State('editor-mode-flag', 'data'),
     State('root-data-table', 'data'),
     prevent_initial_call=True
 )
-def handle_editor_and_updates(editor_mode_value, save_click, discard_click, csv_flag, pathname, is_editor_mode, table_data):
+def handle_editor_and_updates(editor_mode_value, save_click, discard_click, csv_flag, is_editor_mode, table_data):
     triggered_id = get_triggered_id()
 
-    # CSV updated, page load, or some-trigger refresh
-    if triggered_id in ['csv-updated-flag', 'url']:
+    # New transactions were imported
+    if triggered_id == 'csv-updated-flag':
         return *render_summary_and_table(is_editor_mode), is_editor_mode, False
 
     # Editor toggle
@@ -113,6 +121,9 @@ def handle_editor_and_updates(editor_mode_value, save_click, discard_click, csv_
 
     # Save
     if triggered_id == 'confirm-save-btn':
+        # The save button is disabled in demo mode, but the callback can still be called directly
+        if DEMO_MODE:
+            raise PreventUpdate
         try:
             df_updated = save_table_to_csv(table_data)
             return load_card_currentness(df_updated), load_root_table(df_updated, editable=False), False, False

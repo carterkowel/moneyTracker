@@ -1,15 +1,15 @@
 import dash_bootstrap_components as dbc
 from dash import html, dcc
 import pandas as pd
-from utils.data_io import read_root_csv
+from utils import read_root_csv
 
 def budget_inputs():
     df = read_root_csv()
     year_options = []
 
-    if df is not None and "Date" in df.columns:
-        df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-        year_options = sorted(df["Date"].dt.year.dropna().unique(), reverse=True)
+    if "Date" in df.columns:
+        years = pd.to_datetime(df["Date"], errors="coerce").dt.year.dropna().unique()
+        year_options = sorted((int(y) for y in years), reverse=True)  # newest first
 
     # Date filter section
     date_filter = dbc.Row([

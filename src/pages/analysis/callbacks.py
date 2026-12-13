@@ -1,11 +1,10 @@
 
 import pandas as pd
 import plotly.express as px
-from dash import Input, Output, State, callback
-import datetime as dt
+from dash import Input, Output, callback
 
 
-from utils import read_root_csv
+from utils import read_root_csv, filter_period, monthly_totals
 
 # Callback to update charts based on date selection ---
 @callback(
@@ -29,28 +28,14 @@ def update_spending_charts(method, selected_year, custom_start, custom_end, grou
         empty_fig = px.line(title="⚠️ No valid dates in data.")
         return empty_fig, empty_fig
 
-    # Apply date filtering based on method
-    if method == "all":
-        filtered_df = df.copy()
-    elif method == "last12":
-        cutoff = dt.datetime.today() - pd.DateOffset(months=12)
-        filtered_df = df[df["Date"] >= cutoff]
-    elif method == "by_year" and selected_year:
-        filtered_df = df[df["Date"].dt.year == int(selected_year)]
-    elif method == "custom":
-        start = pd.to_datetime(custom_start) if custom_start else df["Date"].min()
-        end = pd.to_datetime(custom_end) if custom_end else df["Date"].max()
-        filtered_df = df[(df["Date"] >= start) & (df["Date"] <= end)]
-    else:
-        filtered_df = df.copy()
+    filtered_df, months = filter_period(df, method, selected_year, custom_start, custom_end)
 
     if filtered_df.empty:
         empty_fig = px.line(title="⚠️ No records match the selected date range.")
         return empty_fig, empty_fig
 
-    # Monthly grouping
-    filtered_df["Month"] = filtered_df["Date"].dt.to_period("M").dt.to_timestamp()
-    grouped = filtered_df.groupby(["Month", grouping], as_index=False)["Amount"].sum()
+    # Monthly totals, with $0 for months a group had no spending
+    grouped = monthly_totals(filtered_df, months, by=grouping)
 
     # Line chart
     line_fig = px.line(
@@ -65,7 +50,7 @@ def update_spending_charts(method, selected_year, custom_start, custom_end, grou
     line_fig.update_traces(hovertemplate='%{fullData.name}<br>Total Spending: %{y}<extra></extra>')
     line_fig.update_layout(xaxis_title="Month", yaxis_title="Amount ($)", legend_title=grouping, hovermode="x unified")
 
-    # Average monthly bar chart
+    # Average monthly bar chart: every month in the range counts, including $0 months
     avg_monthly = grouped.groupby(grouping)["Amount"].mean().reset_index().sort_values("Amount", ascending=False)
     bar_fig = px.bar(
         avg_monthly,
@@ -93,20 +78,3 @@ def toggle_year_or_custom(method):
         return {"display": "none"}, {"display": "block"}
     else:
         return {"display": "none"}, {"display": "none"}
-
-
-# Callback to populate year dropdown options dynamically ---
-@callback(
-    Output("analysis-date-year", "options"),
-    Output("analysis-date-year", "value"),
-    Input("url", "pathname")
-)
-def populate_year_dropdown(_):
-    df = read_root_csv()
-    if df is None or df.empty or "Date" not in df.columns:
-        return [], None
-    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-    years = sorted(df["Date"].dt.year.dropna().unique(), reverse=True)
-    options = [{"label": str(y), "value": y} for y in years]
-    value = years[0] if years else None
-    return options, value

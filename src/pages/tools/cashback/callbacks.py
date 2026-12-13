@@ -1,11 +1,34 @@
 
 from dash import Input, Output, State, callback, html
 import pandas as pd
-import datetime as dt
-from utils.data_io import read_root_csv
-from utils import load_credit_cards
+
+from utils import read_root_csv, load_credit_cards, filter_period, monthly_average
 
 CREDIT_CARDS = load_credit_cards()
+
+
+def annual_spending(method, selected_year):
+    """
+    Yearly grocery and non-grocery spending: the average month in the
+    selected range, times 12. Months with no spending count as $0.
+
+    Returns:
+        tuple: (groceries per year, everything else per year)
+    """
+    df = read_root_csv()
+    if df.empty or "Date" not in df.columns:
+        return 0.0, 0.0
+
+    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+    df = df.dropna(subset=["Date"])
+    if df.empty:
+        return 0.0, 0.0
+
+    rows, months = filter_period(df, method, selected_year)
+    is_grocery = rows["Category"] == "Groceries"
+    groceries = monthly_average(rows[is_grocery], months) * 12
+    other = monthly_average(rows[~is_grocery], months) * 12
+    return groceries, other
 
 @callback(
     Output("yearly-groceries", "value"),
@@ -26,41 +49,13 @@ def update_yearly_spending_and_cashback(
     method, grocery_rate, other_rate, annual_cost,
     current_groceries, current_other, selected_year
 ):
-    df = read_root_csv()
-    if df is None or df.empty:
-        return 0, 0, True, True, "", ""
-
-    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-    if df["Date"].isnull().all():
-        return 0, 0, True, True, "", ""
-
-    df["Month"] = df["Date"].dt.to_period("M")
-
-    groceries_annual, other_annual = 0, 0
-    inputs_disabled = True
-
-    if method == "all":
-        groceries_annual = df[df["Category"] == "Groceries"].groupby("Month")["Amount"].sum().mean() * 12
-        other_annual = df[df["Category"] != "Groceries"].groupby("Month")["Amount"].sum().mean() * 12
-
-    elif method == "last12":
-        cutoff = dt.datetime.today() - pd.DateOffset(months=12)
-        recent = df[df["Date"] >= cutoff]
-        if not recent.empty:
-            recent["Month"] = recent["Date"].dt.to_period("M")
-            groceries_annual = recent[recent["Category"] == "Groceries"].groupby("Month")["Amount"].sum().mean() * 12
-            other_annual = recent[recent["Category"] != "Groceries"].groupby("Month")["Amount"].sum().mean() * 12
-
-    elif method == "by_year" and selected_year:
-        df_year = df[df["Date"].dt.year == selected_year]
-        if not df_year.empty:
-            df_year["Month"] = df_year["Date"].dt.to_period("M")
-            groceries_annual = df_year[df_year["Category"] == "Groceries"].groupby("Month")["Amount"].sum().mean() * 12
-            other_annual = df_year[df_year["Category"] != "Groceries"].groupby("Month")["Amount"].sum().mean() * 12
-
-    elif method == "custom":
+    if method == "custom":
+        # The user types their own yearly numbers
         groceries_annual, other_annual = current_groceries, current_other
         inputs_disabled = False
+    else:
+        groceries_annual, other_annual = annual_spending(method, selected_year)
+        inputs_disabled = True
 
     # Cashback calculation
     grocery_rate = grocery_rate or 0

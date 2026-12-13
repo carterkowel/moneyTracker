@@ -18,21 +18,22 @@ It allows you to upload your credit card statements, categorize transactions, ex
 ## Features
 
 ### Edit & Upload
-- Drag-and-drop or upload **PDF credit card statements** or **CSV/Excel transaction exports**.
-- Automatically extracts useful transaction data.
+- Drag-and-drop or upload your statements (see [Supported statements](#supported-statements)).
+- Automatically extracts the transactions. Refunds are kept, so they reduce your spending; card payments and cashback redemptions are left out.
+- Skips transactions you've already imported, so overlapping statements are safe to upload.
 - **Auto-categorizes** transactions using keyword detection.
-- Prompts the user to manually edit any transactions it cannot confidently classify.
+- Lists the transactions it couldn't categorize first, so you can label them by hand.
 - Displays reminders for how recently data was updated for each credit card.
 
 ---
 
 ### Analysis
 - Explore your stored spending data interactively.
-- Adjust the timeline (all data, last 12 months, custom year).
+- Adjust the timeline (all data, the last 12 full months, a single year, or a custom range).
 - Filter transactions by **category**, **necessity (needs vs wants)**, or **credit card**.
 - Visualize:
   - **Monthly spending trends** (line and bar plots).
-  - **Average monthly spending** by category.
+  - **Average monthly spending** by category. A month with no spending in a category counts as $0.
 
 ---
 
@@ -60,14 +61,24 @@ It allows you to upload your credit card statements, categorize transactions, ex
 - **[Plotly](https://plotly.com/python/)** — interactive data visualization.
 - **[PythonAnywhere](https://www.pythonanywhere.com/)** — python cloud hosting tool.
 - **Pandas** — transaction parsing and data wrangling.
-- **PDF/CSV/Excel parsing** utilities for transaction ingestion.
+- **[PyMuPDF](https://pymupdf.readthedocs.io/)** — reads PDF statements.
 - **Bootstrap (via dash-bootstrap-components)** — responsive layout and styling.
 
 ---
 
 ## Installation
 
-> **Note**: Currently, moneyTracker is only compatible with **Scotiabank** and **BMO** credit card statements and CSV/Excel exports.
+Requires **Python 3.11 or 3.12**. The pinned PyMuPDF version has no Python 3.13 build.
+
+### Supported statements
+
+| Card | CSV export | PDF statement |
+|---|---|---|
+| BMO CashBack Mastercard | Yes | Yes |
+| Scotia Momentum Visa | Yes | Not yet |
+| Scotia Scene Visa | Yes | Not yet |
+
+Scotiabank's CSV export doesn't say which card it came from, so put `momentum` or `scene` in the file name (for example `scene_2025-11.csv`).
 
 ---
 
@@ -95,17 +106,31 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 4. Run the app
+### 4. Settings (optional)
+Copy `.env.example` to `.env`. It has one setting, `MONEYTRACKER_MODE`:
+- `prod` (the default) uses your own data.
+- `demo` runs on simulated data with uploads and editing switched off. The live demo runs this way.
+
+### 5. Run the app
+From the repository root:
 ```bash
-python app.py
+python src/app.py
 ```
 
-### 5. Open in browser
+### 6. Open in browser
 Once running, open your browser and go to:  
 ```
 http://127.0.0.1:8050/
 ```
 _(or use the link provided in your terminal after running the app)_
+
+---
+
+## Your data
+
+- Your transactions are saved in `src/data/personal/root.csv`. The folder is created on first run and is gitignored, so your data stays out of the repository. Back this file up.
+- On import, a credit is left out if its description contains one of the phrases in `src/config/statement_rules.json` (card payments, cashback redemptions). Every other credit is kept as a refund. If a payment line gets through, add its wording there.
+- Category keywords are in `src/config/rule_mapping.json`, and the needs/wants split is in `src/config/necessity_mapping.json`.
 
 ---
 

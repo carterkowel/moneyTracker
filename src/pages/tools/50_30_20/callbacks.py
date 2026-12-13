@@ -1,8 +1,8 @@
 from dash import Input, Output, callback, html
 import plotly.express as px
 import pandas as pd
-from datetime import datetime
-from utils.data_io import read_root_csv
+
+from utils import read_root_csv, filter_period, monthly_average
 
 
 # Populate Monthly Average for Needs/Wants
@@ -14,45 +14,26 @@ from utils.data_io import read_root_csv
 )
 def populate_monthly_avg_needs_wants(method, selected_year):
     """
-    Calculates the monthly average spending for Needs and Wants
-    depending on the selected date filter.
+    Average monthly credit-card spending on Needs and Wants over the
+    selected range. Months with no spending count as $0.
     """
+    if method == "custom":
+        return None, None  # the user types their own numbers
+
     df = read_root_csv()
-    if df is None or df.empty:
+    if df.empty or "Date" not in df.columns or "Necessity" not in df.columns:
         return 0, 0
 
     df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-    if df["Date"].isnull().all():
+    df = df.dropna(subset=["Date"])
+    if df.empty:
         return 0, 0
 
-    # Apply the selected date filter
-    if method == "all":
-        filtered = df
-    elif method == "last12":
-        cutoff = datetime.today() - pd.DateOffset(months=12)
-        filtered = df[df["Date"] >= cutoff]
-    elif method == "by_year" and selected_year:
-        filtered = df[df["Date"].dt.year == int(selected_year)]
-    elif method == "custom":
-        return None, None
-    else:
-        filtered = df
-
-    if filtered.empty:
-        return 0, 0
-
-    # Monthly totals
-    filtered["Month"] = filtered["Date"].dt.to_period("M")
-    monthly = filtered.groupby(["Month", "Necessity"])["Amount"].sum().reset_index()
-
-    # Monthly averages
-    needs_avg = monthly[monthly["Necessity"] == "Needs"]["Amount"].mean()
-    wants_avg = monthly[monthly["Necessity"] == "Wants"]["Amount"].mean()
-
-    needs_avg = round(needs_avg, 2) if pd.notnull(needs_avg) else 0
-    wants_avg = round(wants_avg, 2) if pd.notnull(wants_avg) else 0
-
-    return needs_avg, wants_avg
+    rows, months = filter_period(df, method, selected_year)
+    averages = monthly_average(rows, months, by="Necessity")
+    needs_avg = float(averages.get("Needs", 0.0))
+    wants_avg = float(averages.get("Wants", 0.0))
+    return round(needs_avg, 2), round(wants_avg, 2)
 
 
 # Update Budget Pie Chart & Performance

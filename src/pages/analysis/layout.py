@@ -2,23 +2,12 @@
 import dash
 import pandas as pd
 from dash import html, dcc
-import dash_bootstrap_components as dbc
 
 
 from utils import read_root_csv
-from . import callbacks
+from . import callbacks  # noqa: F401 (registers this page's callbacks)
 from .components import date_filter_section, grouping_dropdown_row
 
-
-# Load initial data for default dates
-initial_df = read_root_csv()
-year_options = []
-
-if initial_df is not None and "Date" in initial_df.columns:
-    initial_df["Date"] = pd.to_datetime(initial_df["Date"], errors="coerce")
-    year_options = sorted(initial_df["Date"].dt.year.dropna().unique(), reverse=True)
-    min_date = initial_df["Date"].min()
-    max_date = initial_df["Date"].max()
 
 dash.register_page(
     __name__,
@@ -26,19 +15,29 @@ dash.register_page(
     title="Analysis"
 )
 
-layout = html.Div([
-    dcc.Location(id="url", refresh=False),
 
-    html.H1("Spending Analysis"),
-    html.Hr(),
+def layout(**kwargs):
+    """Built on every visit, so the year list and date range match the latest data."""
+    df = read_root_csv()
+    year_options, min_date, max_date = [], None, None
 
-    date_filter_section(year_options=year_options, min_date=min_date, max_date=max_date),
+    if "Date" in df.columns:
+        dates = pd.to_datetime(df["Date"], errors="coerce").dropna()
+        if not dates.empty:
+            year_options = sorted((int(y) for y in dates.dt.year.unique()), reverse=True)
+            min_date, max_date = dates.min(), dates.max()
 
-    grouping_dropdown_row(),
+    return html.Div([
+        html.H1("Spending Analysis"),
+        html.Hr(),
 
-    # Line Chart
-    dcc.Graph(id="monthly-spending-chart"),
+        date_filter_section(year_options=year_options, min_date=min_date, max_date=max_date),
 
-    # Bar Chart
-    dcc.Graph(id="average-monthly-spending-bar-chart")
-])
+        grouping_dropdown_row(),
+
+        # Line Chart
+        dcc.Graph(id="monthly-spending-chart"),
+
+        # Bar Chart
+        dcc.Graph(id="average-monthly-spending-bar-chart")
+    ])

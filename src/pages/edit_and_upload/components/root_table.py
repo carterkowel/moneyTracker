@@ -1,5 +1,12 @@
 from dash import dash_table
-import pandas as pd
+
+from utils import load_categories
+
+def category_options(df):
+    """Every category in the config, plus any others already in the data, with Uncategorized last."""
+    in_data = df["Category"].dropna().astype(str) if "Category" in df.columns else []
+    names = (set(load_categories()) | set(in_data)) - {"Uncategorized"}
+    return sorted(names) + ["Uncategorized"]
 
 def load_root_table(df, editable=False):
     if df is None or df.empty:
@@ -26,10 +33,12 @@ def load_root_table(df, editable=False):
         )
 
     if "Category" in df.columns:
-        df["__CategoryOrder"] = df["Category"].apply(lambda x: 0 if str(x).strip().lower() == "uncategorized" else 1)
-        df = df.sort_values(by=["__CategoryOrder", "Date"], ascending=[True, False]).drop(columns="__CategoryOrder")
+        category_order = df["Category"].apply(lambda x: 0 if str(x).strip().lower() == "uncategorized" else 1)
+        df = df.assign(__CategoryOrder=category_order).sort_values(
+            by=["__CategoryOrder", "Date"], ascending=[True, False]
+        ).drop(columns="__CategoryOrder")
 
-    possible_categories = sorted(set(df['Category'].dropna().unique()))
+    possible_categories = category_options(df)
     columns = []
     dropdown = {}
 

@@ -32,7 +32,7 @@ def date_filter_section(year_options=None, min_date=None, max_date=None):
                 dcc.Dropdown(
                     id="analysis-date-year",
                     options=[{"label": str(y), "value": y} for y in (year_options or [])],
-                    value=year_options[-1] if year_options else None,
+                    value=year_options[0] if year_options else None,  # newest year first
                     clearable=False,
                     className="mb-3"
                 ),
