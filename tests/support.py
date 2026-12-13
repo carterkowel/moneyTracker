@@ -36,6 +36,31 @@ def split_outputs(output):
     return specs
 
 
+def is_pattern(spec_id):
+    """Whether an id from the callback specs is a pattern, like {"type": "x", "txn": ["ALL"]}."""
+    return spec_id.startswith("{") and any(isinstance(v, list) for v in json.loads(spec_id).values())
+
+
+def fits(pattern, component_id):
+    """Whether a dict id is one of those a pattern id stands for."""
+    return set(pattern) == set(component_id) and all(
+        isinstance(v, list) or component_id[k] == v for k, v in pattern.items())
+
+
+def _has_input(cb, trigger, by_pattern):
+    """Whether a callback has the trigger as an input: its exact id, or with by_pattern, a pattern standing for it."""
+    component_id, prop = trigger
+    for spec in cb["inputs"]:
+        if spec["property"] != prop:
+            continue
+        if by_pattern:
+            if isinstance(component_id, dict) and is_pattern(spec["id"]) and fits(json.loads(spec["id"]), component_id):
+                return True
+        elif spec["id"] == id_key(component_id):
+            return True
+    return False
+
+
 class DashClient:
     """The app's callbacks, called through Flask's test client."""
 
@@ -47,16 +72,13 @@ class DashClient:
     def find(self, trigger=None, output=None):
         """
         The one callback that has `trigger`, an (id, property) pair, as an
-        input, and `output` in its outputs, when given.
+        input, and `output` in its outputs, when given. A dict id that no
+        callback has as such finds the callback whose pattern input stands for it.
         """
-        matches = []
-        for cb in self.callbacks:
-            inputs = [(i["id"], i["property"]) for i in cb["inputs"]]
-            if trigger is not None and (id_key(trigger[0]), trigger[1]) not in inputs:
-                continue
-            if output is not None and output not in cb["output"]:
-                continue
-            matches.append(cb)
+        matches = [cb for cb in self.callbacks if output is None or output in cb["output"]]
+        if trigger is not None:
+            exact = [cb for cb in matches if _has_input(cb, trigger, by_pattern=False)]
+            matches = exact or [cb for cb in matches if _has_input(cb, trigger, by_pattern=True)]
         assert len(matches) == 1, f"{len(matches)} callbacks match trigger={trigger}, output={output}"
         return matches[0]
 
@@ -69,6 +91,8 @@ class DashClient:
             values: {(component id, property): value} for the callback's inputs
                 and states, the trigger's own value included. Missing ones are None.
                 Write a dict id as id_key(id), since a dict can't be part of a key.
+                A pattern input or state (ALL) gets every dict id here that it
+                stands for, and an empty list if there's none.
             output: Part of an output, to pick between callbacks with the same trigger.
             status: The HTTP status expected: 200, or 204 when the callback declines.
 
@@ -79,6 +103,10 @@ class DashClient:
         values = {(id_key(component_id), prop): v for (component_id, prop), v in (values or {}).items()}
 
         def arg(spec):
+            if is_pattern(spec["id"]):
+                pattern = json.loads(spec["id"])
+                return [{"id": id_value(key), "property": prop, "value": v} for (key, prop), v in values.items()
+                        if prop == spec["property"] and key.startswith("{") and fits(pattern, id_value(key))]
             return {"id": id_value(spec["id"]), "property": spec["property"],
                     "value": values.get((spec["id"], spec["property"]))}
 
@@ -94,10 +122,13 @@ class DashClient:
         assert resp.status_code == status, resp.data[:2000]
         return resp.get_json()["response"] if resp.status_code == 200 else None
 
-    def visit(self, path):
-        """Render a page through Dash's page-routing callback, as a browser visit does. Returns its layout."""
+    def visit(self, path, search=""):
+        """
+        Render a page through Dash's page-routing callback, as a browser visit
+        does. `search` is the query string, like "?view=review". Returns the page's layout.
+        """
         cb = self.find(output="_pages_content.children")
-        location = {"pathname": path, "href": f"http://localhost{path}", "search": "", "hash": ""}
+        location = {"pathname": path, "href": f"http://localhost{path}{search}", "search": search, "hash": ""}
         values = {(i["id"], i["property"]): location.get(i["property"]) for i in cb["inputs"] + cb["state"]}
         first = cb["inputs"][0]
         response = self.call((first["id"], first["property"]), values, output="_pages_content.children")
@@ -132,6 +163,17 @@ def values(array):
 def text_of(tree):
     """All the text in a serialized layout or value, for checking messages."""
     return json.dumps(tree)
+
+
+def texts(tree):
+    """The text in a serialized layout (or a component's props), one string per piece of text, in order."""
+    if isinstance(tree, str):
+        return [tree]
+    if isinstance(tree, list):
+        return [t for item in tree for t in texts(item)]
+    if isinstance(tree, dict):
+        return texts(tree.get("props", tree).get("children"))
+    return []
 
 
 # ---------- Statements to upload ----------

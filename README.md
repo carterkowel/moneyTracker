@@ -11,21 +11,30 @@ It allows you to upload your credit card statements, categorize transactions, ex
 [Try the live demo here](https://ckowel01.pythonanywhere.com)  
 
 > The demo version includes **simulated credit card data** for you to explore all the app’s features.  
-> (Uploading your own statements is disabled in demo mode.)
+> (Importing and editing are switched off in demo mode.)
 
 ---
 
 ## Features
 
-### Edit & Upload
+### Import
 - Drag-and-drop or upload your statements (see [Supported statements](#supported-statements)).
-- Automatically extracts the transactions. Refunds are kept, so they reduce your spending; card payments and cashback redemptions are left out.
-- Skips transactions you've already imported, so overlapping statements are safe to upload.
-- **Auto-categorizes** transactions using keyword detection.
-- Lists the transactions it couldn't categorize first, so you can label them by hand.
-- **Undo this import** removes everything the last import added.
+- For each file it shows the card, the dates, how many transactions are new, and, for a PDF, whether they add up to the statement's subtotal.
+- Refunds are kept, so they reduce your spending; card payments and cashback redemptions are left out.
+- Skips transactions you've already imported, so overlapping statements are safe to import.
+- A preview shows the category suggested for each new transaction and why, with the ones to check first. See [How categorizing works](#how-categorizing-works).
+- **Undo this import** removes everything the import added.
+- Shows how recently each card's data was updated.
+
+---
+
+### Transactions
+The home page for now.
+- **To review** lists the transactions the categorizer wasn't sure about, with its suggestions as buttons. Tick "Also the other ones from …" to set a merchant's other transactions too, or "Always use it for …" to make a rule.
+- **Accept the suggested categories** confirms all its guesses at once.
+- A table of every transaction, with search, filters and sorting. Click a category or a note to change it, tick several transactions to set one category for all of them, or use **Edit details** for the date and amount.
+- Every change is saved right away, with an **Undo**. Each category you set teaches the categorizer.
 - **Export CSV** downloads all your transactions.
-- Displays reminders for how recently data was updated for each credit card.
 
 ---
 
@@ -58,13 +67,42 @@ It allows you to upload your credit card statements, categorize transactions, ex
 
 ---
 
+### Settings
+- **Categories:** add, rename, merge or delete them, mark each as a need or a want, and pick its color in the charts.
+- **Rules:** "when the description has *jj bean*, set the category to *Restaurants*", optionally only on one card or for some amounts, or written as a regular expression. A new rule can also relabel the past transactions it matches, except ones you categorized yourself.
+- **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
+
+---
+
+## How categorizing works
+
+Every new transaction gets a suggested category, how sure the categorizer is (0 to 100%), and the reason. In order:
+
+1. **Your rules** (Settings) always win.
+2. **Your past labels for the same merchant.** Descriptions are cleaned to a merchant name first, so `SQ *JJ BEAN #23 VANCOUVER BC` and `JJ BEAN #8` are both JJ BEAN. Categories you set yourself outweigh the ones from the old CSV.
+3. **A small model** for merchants it hasn't seen. It learns from pieces of merchant names, so "PIZZ" or "SUSHI" carry over to a new restaurant, and it says which merchant you've labeled is most similar. It starts once you have 20 categorized transactions, and it needs scikit-learn (see [Installation](#3-install-dependencies)).
+4. **Seed keywords** in `src/config/rule_mapping.json`, matched as whole words: "pho" finds "PHO HOA 123" but not "ROGERS PHONE". They do most of the work until there's history to learn from.
+
+When it's at least 85% sure, the transaction is labeled. From 50% up to that, it's labeled and put on the **To review** list. Below 50% it's left uncategorized, with its best suggestions on the list. The 85% can be changed in Settings.
+
+**The backtest** replays your last 12 months in order. For each month it learns only from the months before, then compares its suggestions with the categories you have now. It reports, for each threshold, how many transactions would have been labeled without asking you and how many of those were right. Run it from Settings, or from `src/`:
+
+```bash
+python -m core.categorize.backtest --months 12
+```
+
+---
+
 ## Tech Stack
 - **[Dash](https://dash.plotly.com/)** — multipage dashboard framework.
 - **[Plotly](https://plotly.com/python/)** — interactive data visualization.
+- **[Dash AG Grid](https://dash.plotly.com/dash-ag-grid)** — the transactions table.
 - **[PythonAnywhere](https://www.pythonanywhere.com/)** — python cloud hosting tool.
 - **SQLite** (built into Python) — stores your transactions.
 - **Pandas** — transaction parsing and data wrangling.
 - **[PyMuPDF](https://pymupdf.readthedocs.io/)** — reads PDF statements.
+- **[RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)** — spots transactions you've already imported.
+- **[scikit-learn](https://scikit-learn.org/)** (optional) — the categorizer's model.
 - **Bootstrap (via dash-bootstrap-components)** — responsive layout and styling.
 
 ---
@@ -81,7 +119,7 @@ Requires **Python 3.11 or 3.12**. The pinned PyMuPDF version has no Python 3.13 
 | Scotia Momentum Visa | Yes | Not yet |
 | Scotia Scene Visa | Yes | Not yet |
 
-Scotiabank's CSV export doesn't say which card it came from, so put `momentum` or `scene` in the file name (for example `scene_2025-11.csv`).
+Scotiabank's CSV export doesn't say which card it came from, so the Import page asks, and suggests the card you chose last time. A file name with `momentum` or `scene` in it (for example `scene_2025-11.csv`) answers for you.
 
 ---
 
@@ -109,6 +147,10 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+Everything installed takes about 440 MB. scikit-learn and SciPy are about 150 MB of that, and they're optional: to leave them out, delete the `scikit-learn` line from `requirements.txt` before installing. The categorizer then works from your rules, past labels and keywords, without the model.
+
+On PythonAnywhere's free plan (512 MB of disk), install with `pip install --no-cache-dir -r requirements.txt`, so pip doesn't keep a second copy of everything it downloads.
+
 ### 4. Settings (optional)
 Copy `.env.example` to `.env`. It has two settings:
 - `MONEYTRACKER_MODE`: `prod` (the default) uses your own data. `demo` runs on simulated data with uploads and editing switched off; the live demo runs this way.
@@ -132,11 +174,13 @@ _(or use the link provided in your terminal after running the app)_
 ## Your data
 
 - Your transactions are stored in a SQLite database, `src/data/personal/moneytracker.db` (or in the folder `MONEYTRACKER_DATA_DIR` names). The folder is created on first run and is gitignored, so your data stays out of the repository.
-- Before every import, undo, or save that changes something, a copy of the database goes in the `backups` folder next to it. The newest 20 are kept. To restore one, stop the app and copy it over `moneytracker.db`.
-- **Export CSV** on the Edit & Upload page downloads every transaction, for a spreadsheet or your own backups.
+- Before every import, undo of an import, or merge of two categories, a copy of the database goes in the `backups` folder next to it. Editing makes a copy too, at most once every 10 minutes, so a burst of changes doesn't push out older copies. The newest 20 are kept. To restore one, stop the app and copy it over `moneytracker.db`.
+- **Export CSV** on the Transactions page downloads every transaction, for a spreadsheet or your own backups.
+- A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups`.
 - **Coming from the CSV version?** On its first start, the app moves your transactions from `root.csv` into the database, checks that the number of transactions and every month's total match, and renames the file to `root.migrated-<date>.csv`. Keep that file until you're happy with the result. An older version of the app only reads `root.csv`, so to go back to one, rename the file back (changes made since won't be in it).
 - On import, a credit is left out if its description contains one of the phrases in `src/config/statement_rules.json` (card payments, cashback redemptions). Every other credit is kept as a refund. If a payment line gets through, add its wording there.
-- Category keywords are in `src/config/rule_mapping.json`. The categories and the needs/wants split are in `src/config/necessity_mapping.json`; a category added there, or moved between needs and wants, takes effect the next time the app starts.
+- The categories you start with, and whether each is a need or a want, come from `src/config/necessity_mapping.json` the first time the app starts. After that, change them on the Settings page.
+- The seed keywords are in `src/config/rule_mapping.json`. Your own rules are kept in the database and changed on the Settings page.
 
 ---
 

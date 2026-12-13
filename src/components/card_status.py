@@ -8,8 +8,8 @@ from core.plot_theme import CARD_ORDER
 UP_TO_DATE_DAYS = 7
 
 
-def load_card_currentness(df):
-    """One small card per credit card in your data: how long since its latest transaction."""
+def card_status(df):
+    """One small tile per credit card in your data: how long since its latest transaction."""
     if df is None or df.empty:
         return html.P("No transactions yet. Upload a statement to get started.", className="text-secondary mb-0")
 
@@ -23,7 +23,8 @@ def load_card_currentness(df):
         if days <= UP_TO_DATE_DAYS:
             status = html.Div([html.I(className="bi bi-check-circle me-1"), "Up to date"], className="text-success")
         else:
-            status = html.Div([html.I(className="bi bi-clock-history me-1"), f"{days} days out of date"], className="text-danger")
+            status = html.Div([html.I(className="bi bi-clock-history me-1"), f"{days} days since the last one"],
+                              className="text-danger")
 
         tiles.append(dbc.Card(
             dbc.CardBody([

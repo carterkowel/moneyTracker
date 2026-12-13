@@ -1,22 +1,31 @@
 """
-Reading and changing transactions, categories and imports. Pages call these
-functions instead of writing SQL.
+Reading and changing transactions, categories, rules and imports. Pages call
+these functions instead of writing SQL.
 
 Amounts are stored in cents and returned in dollars. An uncategorized
 transaction has no category in the database and reads back as "Uncategorized".
 """
 import datetime as dt
+import re
 import uuid
 
 import pandas as pd
 from rapidfuzz import fuzz
 
 from config import settings
-from core import db
+from core import db, merchant
 
 UNCATEGORIZED = "Uncategorized"
 UNKNOWN_NECESSITY = "Unknown"
 DUPLICATE_SIMILARITY = 90  # rapidfuzz partial_ratio (0-100) at which two descriptions are the same purchase
+NECESSITIES = ("Needs", "Wants")
+SOURCES = ("rule", "seed", "memory", "model", "manual", "legacy")
+GUESSED = ("seed", "memory", "model")  # sources that can be unsure, and so need review below the threshold
+EDIT_BACKUP_INTERVAL = dt.timedelta(minutes=10)
+
+# Columns snapshot() keeps, so restore() can undo any change to a transaction
+SNAPSHOT_COLUMNS = ("id", "date", "amount_cents", "description_raw", "merchant", "card",
+                    "category", "category_source", "confidence", "reason", "notes")
 
 
 def _require_writable():
@@ -38,6 +47,10 @@ def _category_names(conn):
     return {row["name"].lower(): row["name"] for row in conn.execute("SELECT name FROM categories")}
 
 
+def _placeholders(values):
+    return ", ".join("?" for _ in values)
+
+
 # ---------- Reading ----------
 
 def load_transactions():
@@ -46,14 +59,16 @@ def load_transactions():
 
     Returns:
         pd.DataFrame: Columns id, Date (datetime), Amount (dollars), Description,
-        Card, Category, Necessity, Source (who set the category) and Notes.
+        Merchant, Card, Category, Necessity, Source (who set the category),
+        Confidence, Reason and Notes.
     """
     with db.connect() as conn:
         df = pd.read_sql_query(
             """
             SELECT t.id, t.date AS Date, t.amount_cents, t.description_raw AS Description,
-                   t.card AS Card, t.category AS Category, c.necessity AS Necessity,
-                   t.category_source AS Source, t.notes AS Notes
+                   t.merchant AS Merchant, t.card AS Card, t.category AS Category,
+                   c.necessity AS Necessity, t.category_source AS Source, t.confidence AS Confidence,
+                   t.reason AS Reason, t.notes AS Notes
             FROM transactions t LEFT JOIN categories c ON c.name = t.category
             ORDER BY t.date DESC, t.id DESC
             """,
@@ -63,6 +78,7 @@ def load_transactions():
     df.insert(2, "Amount", df.pop("amount_cents").astype("float64") / 100)
     df["Category"] = df["Category"].fillna(UNCATEGORIZED)
     df["Necessity"] = df["Necessity"].fillna(UNKNOWN_NECESSITY)
+    df["Confidence"] = df["Confidence"].astype("float64")
     return df
 
 
@@ -79,6 +95,27 @@ def category_names():
 def category_colors():
     df = categories()
     return dict(zip(df["name"], df["color"]))
+
+
+def category_usage():
+    """Categories in display order, with how many transactions and rules use each."""
+    with db.connect() as conn:
+        return pd.read_sql_query(
+            """
+            SELECT c.name, c.necessity, c.color,
+                   (SELECT COUNT(*) FROM transactions t WHERE t.category = c.name) AS transactions,
+                   (SELECT COUNT(*) FROM rules r WHERE r.category = c.name) AS rules
+            FROM categories c ORDER BY c.sort_order, c.name
+            """,
+            conn,
+        )
+
+
+def cards():
+    """The cards in your data."""
+    with db.connect() as conn:
+        return [row[0] for row in conn.execute(
+            "SELECT DISTINCT card FROM transactions WHERE card IS NOT NULL AND card != '' ORDER BY card")]
 
 
 def imported_before(sha256):
@@ -105,26 +142,141 @@ def last_import():
     return dict(row) if row else None
 
 
+def labeled_history():
+    """
+    Every categorized transaction, oldest first, for the categorizer to learn from.
+
+    Returns:
+        pd.DataFrame: id, date (YYYY-MM-DD), cents, description, merchant, card,
+        category, source and confidence.
+    """
+    with db.connect() as conn:
+        return pd.read_sql_query(
+            """
+            SELECT id, date, amount_cents AS cents, description_raw AS description, merchant, card,
+                   category, category_source AS source, confidence
+            FROM transactions WHERE category IS NOT NULL ORDER BY date, id
+            """,
+            conn,
+        )
+
+
+def needs_review(auto_threshold):
+    """
+    The ids of transactions to review: uncategorized ones, and ones the
+    categorizer guessed with less than auto_threshold confidence.
+    """
+    with db.connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id FROM transactions
+            WHERE category IS NULL
+               OR (category_source IN ({_placeholders(GUESSED)}) AND COALESCE(confidence, 0) < ?)
+            ORDER BY date DESC, id DESC
+            """,
+            (*GUESSED, auto_threshold),
+        ).fetchall()
+    return [row[0] for row in rows]
+
+
+def labels_version():
+    """A number that goes up whenever categories, rules or labels change."""
+    with db.connect() as conn:
+        return db.get_meta(conn, "labels_version", 0)
+
+
+def get_setting(key, default=None):
+    with db.connect() as conn:
+        return db.get_meta(conn, key, default)
+
+
+def set_setting(key, value):
+    _require_writable()
+    with db.connect() as conn:
+        db.set_meta(conn, key, value)
+        if key == "auto_threshold":
+            db.labels_changed(conn)
+
+
 # ---------- Importing ----------
+
+def _new_transactions(transactions):
+    """Read transactions in the database's units. Category, Source, Confidence and Reason are optional."""
+    n = len(transactions)
+
+    def optional(column):
+        return transactions[column].tolist() if column in transactions else [None] * n
+
+    return pd.DataFrame({
+        "date": pd.to_datetime(transactions["Date"]).dt.strftime("%Y-%m-%d"),
+        "cents": [to_cents(a) for a in transactions["Amount"]],
+        "description": transactions["Description"].map(clean_text),
+        "card": transactions["Card"].astype(str),
+        "category": optional("Category"),
+        "source": optional("Source"),
+        "confidence": optional("Confidence"),
+        "reason": optional("Reason"),
+        "file": transactions["File"].astype(int) if "File" in transactions else 0,
+    }, index=transactions.index)
+
+
+def _duplicates(conn, tx):
+    """
+    Which of the new transactions `tx` are already in the database. Files are
+    checked in order, each against the database and the files before it, but
+    identical transactions within one file are all kept (two coffees on the
+    same day, say).
+
+    Returns:
+        pd.Series: True for a duplicate, indexed like tx.
+    """
+    seen = {}  # (date, cents, card) -> descriptions already there
+    if len(tx):
+        for row in conn.execute(
+            "SELECT date, amount_cents, card, description_raw FROM transactions WHERE date BETWEEN ? AND ?",
+            (tx["date"].min(), tx["date"].max()),
+        ):
+            seen.setdefault((row[0], row[1], row[2]), []).append(row[3])
+
+    duplicate = pd.Series(False, index=tx.index)
+    for _, rows in tx.groupby("file", sort=True):
+        added = []
+        for index, row in rows.iterrows():
+            key = (row["date"], row["cents"], row["card"])
+            if any(fuzz.partial_ratio(row["description"], other) >= DUPLICATE_SIMILARITY for other in seen.get(key, [])):
+                duplicate[index] = True
+            else:
+                added.append((key, row["description"]))
+        for key, description in added:  # later files are checked against this one too
+            seen.setdefault(key, []).append(description)
+    return duplicate
+
+
+def find_duplicates(transactions):
+    """
+    The same check import_transactions() makes, without importing: True for
+    each transaction already in your data. For the import preview.
+    """
+    tx = _new_transactions(transactions)
+    with db.connect() as conn:
+        return _duplicates(conn, tx).tolist()
+
 
 def import_transactions(files, transactions):
     """
-    Add newly read transactions, skipping ones already in the database.
-
-    A transaction is a duplicate when an existing one has the same date, amount
-    and card and a description at least DUPLICATE_SIMILARITY similar, so
-    overlapping statements can be imported safely. Identical transactions in the
-    same file are all kept (two coffees on the same day, say), but a file is
-    checked against the files before it in the same import.
+    Add newly read transactions, skipping ones already in the database (see
+    _duplicates), so overlapping statements can be imported safely.
 
     The database is backed up first. Files imported together form one batch,
     which undo_import() removes as a whole.
 
     Args:
         files (list[dict]): One per file: name, sha256, card, period_start, period_end.
-        transactions (pd.DataFrame): Date, Amount, Description, Card, Category and
-            File, the index of the transaction's file in `files`. A Category of
-            "Uncategorized" or blank is stored as uncategorized.
+        transactions (pd.DataFrame): Date, Amount, Description, Card and File,
+            the index of the transaction's file in `files`; optionally the
+            categorizer's Category, Source, Confidence and Reason. A Category
+            of "Uncategorized" or blank is stored as uncategorized; a category
+            without a Source counts as set by hand.
 
     Returns:
         dict: batch_id; added and duplicates (totals); purchases and refunds
@@ -138,14 +290,7 @@ def import_transactions(files, transactions):
     _require_writable()
     db.backup("import")
 
-    tx = pd.DataFrame({
-        "date": pd.to_datetime(transactions["Date"]).dt.strftime("%Y-%m-%d"),
-        "cents": [to_cents(a) for a in transactions["Amount"]],
-        "description": transactions["Description"].map(clean_text),
-        "card": transactions["Card"].astype(str),
-        "category": transactions["Category"] if "Category" in transactions else None,
-        "file": transactions["File"].astype(int),
-    })
+    tx = _new_transactions(transactions)
     batch_id = uuid.uuid4().hex
     created_at = dt.datetime.now().isoformat(timespec="seconds")
     result = {"batch_id": batch_id, "files": [], "added": 0, "duplicates": 0,
@@ -153,13 +298,7 @@ def import_transactions(files, transactions):
 
     with db.connect() as conn:
         names = _category_names(conn)
-        seen = {}  # (date, cents, card) -> descriptions already in the database
-        if len(tx):
-            for row in conn.execute(
-                "SELECT date, amount_cents, card, description_raw FROM transactions WHERE date BETWEEN ? AND ?",
-                (tx["date"].min(), tx["date"].max()),
-            ):
-                seen.setdefault((row[0], row[1], row[2]), []).append(row[3])
+        duplicate = _duplicates(conn, tx)
 
         for index, meta in enumerate(files):
             import_id = conn.execute(
@@ -171,33 +310,37 @@ def import_transactions(files, transactions):
                  meta.get("period_start"), meta.get("period_end"), created_at),
             ).lastrowid
 
-            added, duplicates, added_keys = 0, 0, []
-            for row in tx[tx["file"] == index].itertuples():
-                key = (row.date, row.cents, row.card)
-                if any(fuzz.partial_ratio(row.description, other) >= DUPLICATE_SIMILARITY for other in seen.get(key, [])):
-                    duplicates += 1
+            rows = tx[tx["file"] == index]
+            added = 0
+            for i, row in rows.iterrows():
+                if duplicate[i]:
                     continue
-
-                category = names.get(row.category.strip().lower()) if isinstance(row.category, str) else None
-                conn.execute(db.INSERT_TRANSACTION, (row.date, row.cents, row.description, row.card,
-                                                     category, "rule" if category else None, import_id))
+                category = names.get(row["category"].strip().lower()) if isinstance(row["category"], str) else None
+                source = row["source"] if row["source"] in SOURCES else "manual"
+                confidence = row["confidence"] if pd.notna(row["confidence"]) else None
+                conn.execute(db.INSERT_TRANSACTION, (
+                    row["date"], int(row["cents"]), row["description"], merchant.clean(row["description"]),
+                    row["card"], category,
+                    source if category else None,
+                    float(confidence) if category and confidence is not None else None,
+                    row["reason"] if category and isinstance(row["reason"], str) else None,
+                    import_id,
+                ))
                 added += 1
-                added_keys.append((key, row.description))
-                if row.cents >= 0:
-                    result["purchases"] += row.cents / 100
+                if row["cents"] >= 0:
+                    result["purchases"] += row["cents"] / 100
                 else:
-                    result["refunds"] -= row.cents / 100
+                    result["refunds"] -= row["cents"] / 100
                 result["categorized" if category else "uncategorized"] += 1
 
-            # Later files in this import are checked against this one too
-            for key, description in added_keys:
-                seen.setdefault(key, []).append(description)
-
-            conn.execute("UPDATE imports SET rows_added = ?, duplicates = ? WHERE id = ?", (added, duplicates, import_id))
-            result["files"].append({"name": meta["name"], "added": added, "duplicates": duplicates})
+            skipped = int(duplicate[rows.index].sum())
+            conn.execute("UPDATE imports SET rows_added = ?, duplicates = ? WHERE id = ?", (added, skipped, import_id))
+            result["files"].append({"name": meta["name"], "added": added, "duplicates": skipped})
             result["added"] += added
-            result["duplicates"] += duplicates
+            result["duplicates"] += skipped
 
+        if result["added"]:
+            db.labels_changed(conn)
     return result
 
 
@@ -220,30 +363,147 @@ def undo_import(batch_id):
             (batch_id,),
         ).fetchone()[0]
         conn.execute("DELETE FROM imports WHERE batch_id = ?", (batch_id,))  # its transactions go with it
+        db.labels_changed(conn)
     return removed
 
 
 # ---------- Editing ----------
 
+def snapshot(ids):
+    """The current state of some transactions, for restore() to put back."""
+    ids = [int(i) for i in ids]
+    if not ids:
+        return []
+    with db.connect() as conn:
+        rows = conn.execute(
+            f"SELECT {', '.join(SNAPSHOT_COLUMNS)} FROM transactions WHERE id IN ({_placeholders(ids)})", ids
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def restore(saved):
+    """
+    Put transactions back as snapshot() saw them: the undo for a change.
+
+    Returns:
+        int: How many transactions were restored (ones deleted since are skipped).
+    """
+    _require_writable()
+    if not saved:
+        return 0
+    fields = [c for c in SNAPSHOT_COLUMNS if c != "id"]
+    with db.connect() as conn:
+        restored = 0
+        for row in saved:
+            restored += conn.execute(
+                f"UPDATE transactions SET {', '.join(f'{f} = ?' for f in fields)} WHERE id = ?",
+                (*(row[f] for f in fields), row["id"]),
+            ).rowcount
+        db.labels_changed(conn)
+    return restored
+
+
+def set_category(ids, category, source="manual", confidence=None, reason=None):
+    """
+    Give transactions a category; None or "Uncategorized" clears it.
+
+    Args:
+        ids (list[int]): The transactions.
+        category (str): One of your categories, in any case.
+        source (str): Who decided: 'manual' (you), or 'rule' when one of your
+            rules was applied.
+
+    Returns:
+        list[dict]: The transactions as they were, for restore() to undo the change.
+
+    Raises:
+        ValueError: If the category doesn't exist.
+        PermissionError: In demo mode.
+    """
+    _require_writable()
+    ids = [int(i) for i in ids]
+    if not ids:
+        return []
+    with db.connect() as conn:
+        names = _category_names(conn)
+    name = clean_text(category)
+    if not name or name.lower() == UNCATEGORIZED.lower():
+        name, source, confidence, reason = None, None, None, None
+    elif name.lower() in names:
+        name = names[name.lower()]
+    else:
+        raise ValueError(f"'{name}' isn't one of your categories.")
+
+    before = snapshot(ids)
+    db.backup("edit", unless_newer_than=EDIT_BACKUP_INTERVAL)
+    with db.connect() as conn:
+        conn.execute(
+            f"""
+            UPDATE transactions SET category = ?, category_source = ?, confidence = ?, reason = ?
+            WHERE id IN ({_placeholders(ids)})
+            """,
+            (name, source, confidence, reason, *ids),
+        )
+        db.labels_changed(conn)
+    return before
+
+
+def confirm_categories(ids):
+    """
+    Mark the categories the categorizer suggested as checked by you, without
+    changing them. Uncategorized transactions are left alone.
+
+    Returns:
+        list[dict]: The transactions as they were, for restore().
+    """
+    _require_writable()
+    ids = [int(i) for i in ids]
+    if not ids:
+        return []
+    before = [row for row in snapshot(ids) if row["category"] is not None]
+    if not before:
+        return []
+    db.backup("edit", unless_newer_than=EDIT_BACKUP_INTERVAL)
+    with db.connect() as conn:
+        confirmed = [row["id"] for row in before]
+        conn.execute(
+            f"""
+            UPDATE transactions SET category_source = 'manual', confidence = NULL, reason = NULL
+            WHERE id IN ({_placeholders(confirmed)})
+            """,
+            confirmed,
+        )
+        db.labels_changed(conn)
+    return before
+
+
 def _validated(row, names):
     """The editable fields of a table row as database values. Raises ValueError with a message for the user."""
-    label = f"The {row.get('Date', '')} {clean_text(row.get('Description', ''))[:40]} row".replace("  ", " ")
+    description = clean_text(row.get("Description", ""))[:40]
+
+    def problem(text):
+        """Say which row, when there's a description to say it with (a table of several)."""
+        if description:
+            return ValueError(f"The {row.get('Date', '')} {description} row: {text}".replace("  ", " "))
+        return ValueError(text[0].upper() + text[1:])
+
     values = {}
 
     if "Date" in row:
         date = pd.to_datetime(str(row["Date"]).strip(), format="ISO8601", errors="coerce")
         if pd.isna(date):
-            raise ValueError(f"{label}: '{row['Date']}' isn't a date. Use YYYY-MM-DD.")
+            raise problem(f"'{row['Date']}' isn't a date. Use YYYY-MM-DD.")
         values["date"] = date.strftime("%Y-%m-%d")
 
     if "Amount" in row:
         amount = pd.to_numeric(pd.Series([row["Amount"]]), errors="coerce")[0]
         if pd.isna(amount):
-            raise ValueError(f"{label}: the amount '{row['Amount']}' isn't a number.")
+            raise problem(f"the amount '{row['Amount']}' isn't a number.")
         values["amount_cents"] = to_cents(amount)
 
     if "Description" in row:
         values["description_raw"] = clean_text(row["Description"])
+        values["merchant"] = merchant.clean(values["description_raw"])
 
     if "Card" in row:
         values["card"] = clean_text(row["Card"])
@@ -255,7 +515,7 @@ def _validated(row, names):
         elif category.lower() in names:
             values["category"] = names[category.lower()]
         else:
-            raise ValueError(f"{label}: '{category}' isn't one of your categories.")
+            raise problem(f"'{category}' isn't one of your categories.")
 
     if "Notes" in row:
         values["notes"] = clean_text(row["Notes"]) or None
@@ -265,13 +525,13 @@ def _validated(row, names):
 
 def update_transactions(rows):
     """
-    Save edits from the transactions table. Rows are matched by id, and only
-    fields that changed are written. Changing a category marks it as set by
-    hand. The database is backed up first if anything changed.
+    Save edits to transactions. Rows are matched by id, and only fields that
+    changed are written. Changing a category marks it as set by hand. The
+    database is backed up first if anything changed.
 
     Args:
-        rows (list[dict]): Table rows with id and any of Date, Amount,
-            Description, Card, Category and Notes.
+        rows (list[dict]): Rows with id and any of Date, Amount, Description,
+            Card, Category and Notes.
 
     Returns:
         int: How many transactions changed.
@@ -289,30 +549,230 @@ def update_transactions(rows):
         names = _category_names(conn)
         current = {
             row["id"]: dict(row)
-            for row in conn.execute("SELECT id, date, amount_cents, description_raw, card, category, notes FROM transactions")
+            for row in conn.execute(
+                "SELECT id, date, amount_cents, description_raw, merchant, card, category, notes FROM transactions"
+            )
         }
         updates = []
         for row in rows:
-            if row.get("id") not in current:
+            row_id = int(row["id"]) if str(row.get("id", "")).isdigit() else None
+            if row_id not in current:
                 raise ValueError("Some rows aren't in your data anymore. Reload the page and try again.")
             changes = {
                 field: value for field, value in _validated(row, names).items()
-                if value != current[row["id"]][field]
+                if value != current[row_id][field]
             }
             if "category" in changes:
-                changes.update(category_source="manual", confidence=None)
+                changes.update(category_source="manual" if changes["category"] else None, confidence=None, reason=None)
             if changes:
-                updates.append((row["id"], changes))
+                updates.append((row_id, changes))
 
     if not updates:
         return 0
 
-    db.backup("edit")
+    db.backup("edit", unless_newer_than=EDIT_BACKUP_INTERVAL)
     with db.connect() as conn:
         for transaction_id, changes in updates:
             assignments = ", ".join(f"{field} = ?" for field in changes)  # field names are ours, not user input
             conn.execute(f"UPDATE transactions SET {assignments} WHERE id = ?", (*changes.values(), transaction_id))
+        db.labels_changed(conn)
     return len(updates)
+
+
+# ---------- Categories ----------
+
+def _check_category_name(name):
+    name = clean_text(name)
+    if not name:
+        raise ValueError("Give the category a name.")
+    if name.lower() == UNCATEGORIZED.lower():
+        raise ValueError(f"'{UNCATEGORIZED}' is kept for transactions without a category.")
+    if len(name) > 40:
+        raise ValueError("Keep the name to 40 characters or fewer.")
+    return name
+
+
+def _check_necessity(necessity):
+    if necessity not in NECESSITIES:
+        raise ValueError("Choose Needs or Wants.")
+    return necessity
+
+
+def _check_color(color):
+    if not isinstance(color, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+        raise ValueError("Choose a color.")
+    return color.upper()
+
+
+def add_category(name, necessity, color):
+    """
+    Add a category at the end of the list.
+
+    Raises:
+        ValueError: With a message for the user.
+        PermissionError: In demo mode.
+    """
+    _require_writable()
+    name, necessity, color = _check_category_name(name), _check_necessity(necessity), _check_color(color)
+    with db.connect() as conn:
+        if name.lower() in _category_names(conn):
+            raise ValueError(f"There's already a category called '{name}'.")
+        order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories").fetchone()[0]
+        conn.execute(
+            "INSERT INTO categories (name, necessity, color, sort_order) VALUES (?, ?, ?, ?)",
+            (name, necessity, color, order),
+        )
+        db.labels_changed(conn)
+    return name
+
+
+def update_category(name, new_name, necessity, color):
+    """
+    Rename a category or change its need/want or color. Its transactions and
+    rules follow a new name.
+
+    Raises:
+        ValueError: With a message for the user.
+        PermissionError: In demo mode.
+    """
+    _require_writable()
+    new_name, necessity, color = _check_category_name(new_name), _check_necessity(necessity), _check_color(color)
+    with db.connect() as conn:
+        names = _category_names(conn)
+        if clean_text(name).lower() not in names:
+            raise ValueError(f"'{name}' isn't one of your categories.")
+        old = names[clean_text(name).lower()]
+        if new_name.lower() != old.lower() and new_name.lower() in names:
+            raise ValueError(f"There's already a category called '{names[new_name.lower()]}'. Merge into it instead.")
+
+        db.backup("categories", unless_newer_than=EDIT_BACKUP_INTERVAL)
+        conn.execute("UPDATE categories SET name = ?, necessity = ?, color = ? WHERE name = ?",
+                     (new_name, necessity, color, old))
+        # Names match ignoring case, so a change of case alone doesn't cascade by itself
+        conn.execute("UPDATE transactions SET category = ? WHERE category = ?", (new_name, old))
+        conn.execute("UPDATE rules SET category = ? WHERE category = ?", (new_name, old))
+        db.labels_changed(conn)
+    return new_name
+
+
+def merge_category(name, into):
+    """
+    Move every transaction and rule from one category to another, then remove
+    the first.
+
+    Returns:
+        int: How many transactions moved.
+
+    Raises:
+        ValueError: With a message for the user.
+        PermissionError: In demo mode.
+    """
+    _require_writable()
+    with db.connect() as conn:
+        names = _category_names(conn)
+        source, target = names.get(clean_text(name).lower()), names.get(clean_text(into).lower())
+        if source is None or target is None:
+            raise ValueError("Choose two of your categories.")
+        if source == target:
+            raise ValueError("Choose a different category to merge into.")
+
+    db.backup("merge")
+    with db.connect() as conn:
+        moved = conn.execute("UPDATE transactions SET category = ? WHERE category = ?", (target, source)).rowcount
+        conn.execute("UPDATE rules SET category = ? WHERE category = ?", (target, source))
+        conn.execute("DELETE FROM categories WHERE name = ?", (source,))
+        db.labels_changed(conn)
+    return moved
+
+
+def delete_category(name):
+    """
+    Remove a category no transaction uses. Rules for it are removed too.
+
+    Raises:
+        ValueError: If transactions use it (merge it instead), or it doesn't exist.
+        PermissionError: In demo mode.
+    """
+    _require_writable()
+    with db.connect() as conn:
+        names = _category_names(conn)
+        target = names.get(clean_text(name).lower())
+        if target is None:
+            raise ValueError(f"'{name}' isn't one of your categories.")
+        used = conn.execute("SELECT COUNT(*) FROM transactions WHERE category = ?", (target,)).fetchone()[0]
+        if used:
+            raise ValueError(f"{used} transaction{'s use' if used != 1 else ' uses'} '{target}'. "
+                             "Merge it into another category instead.")
+        conn.execute("DELETE FROM categories WHERE name = ?", (target,))
+        db.labels_changed(conn)
+    return target
+
+
+# ---------- Rules ----------
+
+def rules():
+    """Your rules, newest first: id, pattern, is_regex, category, card, min_cents, max_cents, created_at."""
+    with db.connect() as conn:
+        df = pd.read_sql_query("SELECT * FROM rules ORDER BY id DESC", conn)
+    df["is_regex"] = df["is_regex"].astype(bool)
+    return df
+
+
+def add_rule(pattern, category, is_regex=False, card=None, min_amount=None, max_amount=None):
+    """
+    Add a rule: transactions whose description matches `pattern` get `category`.
+
+    Args:
+        pattern (str): Words to find in the description (whole words, any
+            case), or a regular expression if is_regex.
+        card (str): Only for this card, or None for any.
+        min_amount, max_amount (float): Only for amounts in this range, if given.
+
+    Returns:
+        int: The new rule's id.
+
+    Raises:
+        ValueError: With a message for the user.
+        PermissionError: In demo mode.
+    """
+    _require_writable()
+    pattern = clean_text(pattern)
+    if not pattern:
+        raise ValueError("Enter the words to look for.")
+    if is_regex:
+        try:
+            re.compile(pattern)
+        except re.error as e:
+            raise ValueError(f"That isn't a valid regular expression ({e}).") from None
+    elif not merchant.words(pattern):
+        raise ValueError("Enter at least one letter or number to look for.")
+
+    min_cents = to_cents(min_amount) if min_amount not in (None, "") else None
+    max_cents = to_cents(max_amount) if max_amount not in (None, "") else None
+    if min_cents is not None and max_cents is not None and min_cents > max_cents:
+        raise ValueError("The smallest amount is more than the largest.")
+
+    with db.connect() as conn:
+        names = _category_names(conn)
+        if clean_text(category).lower() not in names:
+            raise ValueError("Choose one of your categories.")
+        rule_id = conn.execute(
+            """
+            INSERT INTO rules (pattern, is_regex, category, card, min_cents, max_cents, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (pattern, int(bool(is_regex)), names[clean_text(category).lower()], card or None,
+             min_cents, max_cents, dt.datetime.now().isoformat(timespec="seconds")),
+        ).lastrowid
+        db.labels_changed(conn)
+    return rule_id
+
+
+def delete_rule(rule_id):
+    _require_writable()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM rules WHERE id = ?", (int(rule_id),))
+        db.labels_changed(conn)
 
 
 # ---------- Export ----------

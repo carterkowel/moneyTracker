@@ -1,6 +1,10 @@
-
 from dash import callback, Output, Input, State
 import dash_bootstrap_components as dbc
+
+
+def _link(label, href):
+    return dbc.NavItem(dbc.NavLink(label, href=href, active="exact"))
+
 
 navbar = dbc.Navbar(
     dbc.Container(
@@ -10,20 +14,9 @@ navbar = dbc.Navbar(
             dbc.Collapse(
                 dbc.Nav(
                     [
-                        dbc.NavItem(
-                            dbc.NavLink(
-                                'Edit & Upload',
-                                href='/',
-                                active="exact"
-                            )
-                        ),
-                        dbc.NavItem(
-                            dbc.NavLink(
-                                'Analysis',
-                                href='/analysis',
-                                active="exact"
-                            )
-                        ),
+                        _link("Transactions", "/"),
+                        _link("Import", "/import"),
+                        _link("Analysis", "/analysis"),
                         dbc.DropdownMenu(
                             label="Tools",
                             nav=True,
@@ -33,6 +26,7 @@ navbar = dbc.Navbar(
                                 dbc.DropdownMenuItem("50/30/20 Budgeting", href="/tools/50_30_20"),
                             ],
                         ),
+                        _link("Settings", "/settings"),
                     ],
                     className="ms-auto",
                     navbar=True
@@ -47,7 +41,8 @@ navbar = dbc.Navbar(
     className="mt-navbar",
 )
 
-# added callback for toggling the collapse on small screens
+
+# Opens and closes the menu on small screens
 @callback(
     Output('navbar-collapse', 'is_open'),
     Input('navbar-toggler', 'n_clicks'),

@@ -1,5 +1,5 @@
 """
-The SQLite database that stores transactions, categories and imports.
+The SQLite database that stores transactions, categories, rules and imports.
 
 Your own data lives in settings.DB_PATH. In demo mode the database is built in
 memory from data/demo/demo.csv when the app starts, so the demo never reads or
@@ -17,8 +17,9 @@ import sqlite3
 import pandas as pd
 
 from config import settings
+from core import merchant
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 KEEP_BACKUPS = 20
 
 # Category colors, in stack and legend order (needs first). Neighbouring colors
@@ -58,24 +59,18 @@ CREATE TABLE imports (
 );
 CREATE INDEX imports_batch ON imports (batch_id);
 
--- amount_cents: purchases are positive, refunds negative.
--- category is NULL for an uncategorized transaction.
--- import_id is NULL for transactions from before the database (root.csv).
-CREATE TABLE transactions (
-    id               INTEGER PRIMARY KEY,
-    date             TEXT NOT NULL,
-    amount_cents     INTEGER NOT NULL,
-    description_raw  TEXT NOT NULL,
-    merchant         TEXT,
-    card             TEXT NOT NULL,
-    category         TEXT REFERENCES categories (name) ON UPDATE CASCADE,
-    category_source  TEXT CHECK (category_source IN ('rule', 'memory', 'model', 'manual', 'legacy')),
-    confidence       REAL,
-    import_id        INTEGER REFERENCES imports (id) ON DELETE CASCADE,
-    notes            TEXT
+-- Your rules: transactions whose description matches get the category.
+-- pattern is matched as whole words, or as a regular expression if is_regex.
+CREATE TABLE rules (
+    id          INTEGER PRIMARY KEY,
+    pattern     TEXT NOT NULL,
+    is_regex    INTEGER NOT NULL DEFAULT 0,
+    category    TEXT NOT NULL REFERENCES categories (name) ON UPDATE CASCADE ON DELETE CASCADE,
+    card        TEXT,
+    min_cents   INTEGER,
+    max_cents   INTEGER,
+    created_at  TEXT NOT NULL
 );
-CREATE INDEX transactions_date ON transactions (date);
-CREATE INDEX transactions_match ON transactions (date, amount_cents, card);
 
 CREATE TABLE meta (
     key    TEXT PRIMARY KEY,
@@ -83,9 +78,38 @@ CREATE TABLE meta (
 );
 """
 
+# amount_cents: purchases are positive, refunds negative.
+# category is NULL for an uncategorized transaction. category_source says who
+# set it: your rule, a seed keyword, merchant memory, the model, you by hand,
+# or root.csv (legacy); confidence is how sure the categorizer was, and
+# reason says why.
+# import_id is NULL for transactions from before the database (root.csv).
+TRANSACTIONS_TABLE = """
+CREATE TABLE {name} (
+    id               INTEGER PRIMARY KEY,
+    date             TEXT NOT NULL,
+    amount_cents     INTEGER NOT NULL,
+    description_raw  TEXT NOT NULL,
+    merchant         TEXT,
+    card             TEXT NOT NULL,
+    category         TEXT REFERENCES categories (name) ON UPDATE CASCADE,
+    category_source  TEXT CHECK (category_source IN ('rule', 'seed', 'memory', 'model', 'manual', 'legacy')),
+    confidence       REAL,
+    reason           TEXT,
+    import_id        INTEGER REFERENCES imports (id) ON DELETE CASCADE,
+    notes            TEXT
+);
+"""
+TRANSACTION_INDEXES = """
+CREATE INDEX transactions_date ON transactions (date);
+CREATE INDEX transactions_match ON transactions (date, amount_cents, card);
+CREATE INDEX transactions_merchant ON transactions (merchant);
+"""
+
 INSERT_TRANSACTION = """
-    INSERT INTO transactions (date, amount_cents, description_raw, card, category, category_source, import_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO transactions (date, amount_cents, description_raw, merchant, card,
+                              category, category_source, confidence, reason, import_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 _DEMO_URI = "file:moneytracker-demo?mode=memory&cache=shared"
@@ -117,8 +141,9 @@ def init_db():
     """
     Create or update the database. Called once when the app starts.
 
-    Creates the tables on first run, keeps the categories in step with
-    config/necessity_mapping.json, and moves an old root.csv into the database.
+    Creates the tables on first run (with the categories in
+    config/necessity_mapping.json), upgrades a database made by an older
+    version, and moves an old root.csv into the database.
     """
     if settings.DEMO_MODE:
         _init_demo()
@@ -126,21 +151,73 @@ def init_db():
 
     os.makedirs(settings.PERSONAL_DIR, exist_ok=True)
     with connect() as conn:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if 0 < version < SCHEMA_VERSION:
+        backup(f"before-upgrade-to-v{SCHEMA_VERSION}")
+
+    with connect() as conn:
         _create_or_upgrade(conn)
-        sync_categories(conn)
+        if not conn.execute("SELECT EXISTS (SELECT 1 FROM categories)").fetchone()[0]:
+            seed_categories(conn)
     migrate_root_csv()
+    with connect() as conn:
+        fill_merchants(conn)
 
 
 def _create_or_upgrade(conn):
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == 0:
-        conn.executescript(f"BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;")
+        conn.executescript(
+            f"BEGIN; {SCHEMA} {TRANSACTIONS_TABLE.format(name='transactions')} {TRANSACTION_INDEXES} "
+            f"PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+        )
     elif version > SCHEMA_VERSION:
         raise RuntimeError(
             f"{settings.DB_PATH} was made by a newer version of moneyTracker "
             f"(database version {version}; this version reads up to {SCHEMA_VERSION})."
         )
-    # Upgrades from older versions go here when the schema changes.
+    elif version == 1:
+        _upgrade_1_to_2(conn)
+
+
+def _upgrade_1_to_2(conn):
+    """
+    Version 2 adds the rules table, a reason for each category, and 'seed' (a
+    keyword from rule_mapping.json) as a category source. SQLite can't change
+    a CHECK constraint in place, so the transactions table is copied into a new
+    one, as its documentation recommends.
+    """
+    conn.execute("PRAGMA foreign_keys = OFF")  # only takes effect outside a transaction
+    conn.executescript(f"""
+        BEGIN;
+        {TRANSACTIONS_TABLE.format(name='transactions_v2')}
+        INSERT INTO transactions_v2 (id, date, amount_cents, description_raw, merchant, card,
+                                     category, category_source, confidence, import_id, notes)
+            SELECT id, date, amount_cents, description_raw, merchant, card, category,
+                   CASE WHEN category IS NULL THEN NULL ELSE category_source END,  -- version 1 marked
+                   CASE WHEN category IS NULL THEN NULL ELSE confidence END,       -- some uncategorized rows
+                   import_id, notes
+            FROM transactions;
+        DROP TABLE transactions;
+        ALTER TABLE transactions_v2 RENAME TO transactions;
+        {TRANSACTION_INDEXES}
+        CREATE TABLE rules (
+            id          INTEGER PRIMARY KEY,
+            pattern     TEXT NOT NULL,
+            is_regex    INTEGER NOT NULL DEFAULT 0,
+            category    TEXT NOT NULL REFERENCES categories (name) ON UPDATE CASCADE ON DELETE CASCADE,
+            card        TEXT,
+            min_cents   INTEGER,
+            max_cents   INTEGER,
+            created_at  TEXT NOT NULL
+        );
+        PRAGMA user_version = 2;
+        COMMIT;
+    """)
+    problems = conn.execute("PRAGMA foreign_key_check").fetchall()
+    conn.execute("PRAGMA foreign_keys = ON")
+    if problems:
+        raise RuntimeError(f"Upgrading the database left {len(problems)} broken references. Restore the backup.")
 
 
 def _init_demo():
@@ -150,8 +227,39 @@ def _init_demo():
     _demo_keeper = _open(_DEMO_URI, uri=True)
     with connect() as conn:
         _create_or_upgrade(conn)
-        sync_categories(conn)
+        seed_categories(conn)
         conn.executemany(INSERT_TRANSACTION, legacy_rows(pd.read_csv(settings.DEMO_DATA_PATH), conn))
+
+
+def fill_merchants(conn):
+    """Work out the merchant of every transaction that doesn't have one yet."""
+    rows = conn.execute("SELECT id, description_raw FROM transactions WHERE merchant IS NULL").fetchall()
+    conn.executemany(
+        "UPDATE transactions SET merchant = ? WHERE id = ?",
+        [(merchant.clean(row["description_raw"]), row["id"]) for row in rows],
+    )
+    if rows:
+        labels_changed(conn)
+    return len(rows)
+
+
+# ---------- Settings kept in the database ----------
+
+def get_meta(conn, key, default=None):
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return json.loads(row[0]) if row else default
+
+
+def set_meta(conn, key, value):
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, json.dumps(value)))
+
+
+def labels_changed(conn):
+    """
+    Note that categories, rules or labels changed, so the categorizer learns
+    again before its next suggestion. Called in the same transaction as the change.
+    """
+    set_meta(conn, "labels_version", get_meta(conn, "labels_version", 0) + 1)
 
 
 # ---------- Categories ----------
@@ -163,25 +271,18 @@ def load_category_config():
     return [(name.strip(), necessity) for necessity, names in mapping.items() for name in names]
 
 
-def sync_categories(conn):
+def seed_categories(conn):
     """
-    Bring the categories table in step with necessity_mapping.json: add new
-    categories, and update the spelling and need/want of existing ones.
-    Categories are never deleted here, because transactions may still use them.
+    Fill an empty categories table from necessity_mapping.json. After that,
+    categories are changed on the Settings page.
     """
     palette = {name.lower(): (i, color) for i, (name, color) in enumerate(CATEGORY_PALETTE.items())}
     for position, (name, necessity) in enumerate(load_category_config()):
-        row = conn.execute("SELECT name, necessity FROM categories WHERE name = ?", (name,)).fetchone()
-        if row is None:
-            order, color = palette.get(name.lower(), (len(palette) + position, OTHER_CATEGORY_COLOR))
-            conn.execute(
-                "INSERT INTO categories (name, necessity, color, sort_order) VALUES (?, ?, ?, ?)",
-                (name, necessity, color, order),
-            )
-        elif (row["name"], row["necessity"]) != (name, necessity):
-            conn.execute("UPDATE categories SET name = ?, necessity = ? WHERE name = ?", (name, necessity, name))
-            # Names match ignoring case, so a change of case alone may not cascade
-            conn.execute("UPDATE transactions SET category = ? WHERE category = ?", (name, row["name"]))
+        order, color = palette.get(name.lower(), (len(palette) + position, OTHER_CATEGORY_COLOR))
+        conn.execute(
+            "INSERT OR IGNORE INTO categories (name, necessity, color, sort_order) VALUES (?, ?, ?, ?)",
+            (name, necessity, color, order),
+        )
 
 
 # ---------- Moving root.csv into the database ----------
@@ -228,13 +329,17 @@ def legacy_rows(df, conn):
             names[category.lower()] = category
 
         description, card = df.at[i, "Description"], df.at[i, "Card"]
+        description = " ".join(description.split()) if isinstance(description, str) else ""
         rows.append((
             dates[i].strftime("%Y-%m-%d"),
             int(round(amounts[i] * 100)),
-            " ".join(description.split()) if isinstance(description, str) else "",
+            description,
+            merchant.clean(description),
             card.strip() if isinstance(card, str) else "",
             category,
-            "legacy",
+            "legacy" if category else None,
+            None,
+            None,
             None,
         ))
     return rows
@@ -273,10 +378,8 @@ def migrate_root_csv():
         if len(rows) != len(df) or not expected.equals(stored.astype("int64")):
             raise RuntimeError("Moving root.csv into the database didn't add up, so nothing was changed.")
 
-        conn.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('migrated_from_csv', ?)",
-            (json.dumps({"rows": len(rows), "at": dt.datetime.now().isoformat(timespec="seconds")}),),
-        )
+        set_meta(conn, "migrated_from_csv", {"rows": len(rows), "at": dt.datetime.now().isoformat(timespec="seconds")})
+        labels_changed(conn)
 
     new_path = os.path.join(settings.PERSONAL_DIR, f"root.migrated-{dt.datetime.now():%Y%m%d-%H%M%S}.csv")
     os.replace(csv_path, new_path)
@@ -287,10 +390,16 @@ def migrate_root_csv():
 
 # ---------- Backups ----------
 
-def backup(reason):
+def backup(reason, unless_newer_than=None):
     """
     Copy the database into settings.BACKUP_DIR before a change, keeping the
     newest KEEP_BACKUPS copies. Does nothing in demo mode.
+
+    Args:
+        reason (str): Goes in the file name, e.g. 'import'.
+        unless_newer_than (dt.timedelta): Skip the backup if the newest one is
+            younger than this. For small, frequent changes such as picking a
+            category, so a burst of clicks doesn't push out older backups.
 
     Returns:
         str or None: The backup's path.
@@ -299,6 +408,12 @@ def backup(reason):
         return None
 
     os.makedirs(settings.BACKUP_DIR, exist_ok=True)
+    if unless_newer_than is not None:
+        existing = [os.path.join(settings.BACKUP_DIR, f) for f in os.listdir(settings.BACKUP_DIR) if f.endswith(".db")]
+        newest = max((os.path.getmtime(f) for f in existing), default=None)
+        if newest is not None and dt.datetime.now().timestamp() - newest < unless_newer_than.total_seconds():
+            return None
+
     path = os.path.join(settings.BACKUP_DIR, f"moneytracker-{dt.datetime.now():%Y%m%d-%H%M%S-%f}-{reason}.db")
     source, target = sqlite3.connect(settings.DB_PATH), sqlite3.connect(path)
     try:

@@ -24,7 +24,7 @@ GROUP_LABELS = {option["value"]: option["label"] for option in GROUPINGS}
 def update_spending_charts(preset, year, start, end, grouping):
     df = repo.load_transactions()
     if df.empty:
-        empty = empty_figure("No transactions yet. Upload a statement on the Edit & Upload page.")
+        empty = empty_figure("No transactions yet. Add a statement on the Import page.")
         return empty, empty
 
     rows, months = filter_period(df, preset, year, start, end)

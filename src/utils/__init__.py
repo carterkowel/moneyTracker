@@ -1,2 +1,1 @@
-from utils.categorizer import assign_categories
 from utils.credit_card_config_loader import load_credit_cards

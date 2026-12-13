@@ -1,9 +1,11 @@
 dash==3.2.0
+dash-ag-grid==35.3.0
 dash_bootstrap_components==2.0.3
-dash_daq==0.6.0
 numpy==2.3.2
 pandas==2.3.1
 plotly==6.2.0
 PyMuPDF==1.24.9
 python-dotenv==1.1.1
 rapidfuzz==3.13.0
+# Optional: the categorizer's model. Without it, rules, past labels and keywords still work.
+scikit-learn==1.10.0

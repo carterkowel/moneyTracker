@@ -17,8 +17,10 @@ import pandas as pd  # noqa: E402
 import app as app_module  # noqa: E402
 from components.period_filter import period_ids  # noqa: E402
 from config import settings  # noqa: E402
-from core import importer, repo  # noqa: E402
-from support import BMO_CSV, DashClient, data_url, find_props, id_key  # noqa: E402
+from core import categorize, importer, repo  # noqa: E402
+from support import BMO_CSV, DashClient, data_url, find_props, id_key, texts  # noqa: E402
+
+PAGES = ["/", "/import", "/settings", "/analysis", "/tools/cashback", "/tools/50_30_20"]
 
 
 def refused(change):
@@ -29,6 +31,72 @@ def refused(change):
     return False
 
 
+def check_controls_are_off(client):
+    page = client.visit("/import")
+    assert find_props(page, "import-upload")["disabled"] is True
+
+    page = client.visit("/")
+    for component_id in ("bulk-category", "bulk-apply", "details-open"):
+        assert find_props(page, component_id)["disabled"] is True, component_id
+    columns = {c["field"]: c for c in find_props(page, "tx-grid")["columnDefs"]}
+    assert not columns["Category"]["editable"] and not columns["Notes"]["editable"]
+
+    page = client.visit("/settings")
+    for component_id in ("category-add", "rule-pattern", "rule-category", "rule-add", "auto-threshold"):
+        assert find_props(page, component_id)["disabled"] is True, component_id
+    groceries = find_props(page, {"type": "category-edit", "name": "Groceries"})
+    assert groceries["disabled"] is True
+
+
+def check_requests_are_refused(client, df):
+    """Requests made without the page are refused by the server too: 204, nothing changed."""
+    def refuse(trigger, values=None, value=1):
+        component_id, prop = trigger
+        client.call(trigger, {(id_key(component_id), prop): value, **(values or {})}, status=204)
+
+    txn = str(int(df["id"].iloc[0]))
+    uploads, _ = importer.read_uploads([data_url(BMO_CSV)], ["bmo.csv"])
+    store = importer.prepare(importer.to_store(uploads))
+    page = {("tx-view", "value"): "all", ("review-limit", "data"): 5}
+
+    # Import
+    refuse(("import-upload", "contents"), {("import-upload", "filename"): ["../../pwned.csv"]},
+           value=[data_url(BMO_CSV)])
+    refuse(("import-button", "n_clicks"), {("import-store", "data"): store})
+    refuse(("import-undo", "n_clicks"), {("import-batch", "data"): "any"})
+    refuse(({"type": "import-card", "file": 0}, "value"), {("import-store", "data"): store}, value="scotia_scene")
+
+    # Transactions
+    refuse(({"type": "review-pick", "txn": txn, "category": "Travel"}, "n_clicks"), page)
+    refuse(({"type": "review-other", "txn": txn}, "value"), page, value="Travel")
+    refuse(("review-accept-all", "n_clicks"), page)
+    change = {"rowIndex": 0, "rowId": txn, "data": {}, "oldValue": None, "value": "changed", "colId": "Notes"}
+    refuse(("tx-grid", "cellValueChanged"), page, value=[change])
+    refuse(("bulk-apply", "n_clicks"), {("tx-grid", "selectedRows"): [{"id": txn}],
+                                        ("bulk-category", "value"): "Travel", **page})
+    refuse(("details-open", "n_clicks"), {("tx-grid", "selectedRows"): [{"id": txn}]})
+    refuse(("details-save", "n_clicks"), {("details-id", "data"): int(txn), ("details-date", "value"): "2024-01-01",
+                                          ("details-amount", "value"): 1, ("details-notes", "value"): "changed", **page})
+    refuse(("tx-undo", "n_clicks"), {("tx-undo-store", "data"): {"snapshot": repo.snapshot([int(txn)])}, **page})
+
+    # Settings
+    refuse(("category-add", "n_clicks"))
+    refuse(({"type": "category-edit", "name": "Groceries"}, "n_clicks"))
+    refuse(("category-save", "n_clicks"), {("category-editing", "data"): None, ("category-name", "value"): "New",
+                                           ("category-necessity", "value"): "Wants",
+                                           ("category-color", "value"): "#6E6E6E"})
+    refuse(("category-merge", "n_clicks"), {("category-editing", "data"): "Travel",
+                                            ("category-merge-into", "value"): "Groceries"})
+    refuse(("category-merge-confirm", "submit_n_clicks"), {("category-editing", "data"): "Travel",
+                                                           ("category-merge-into", "value"): "Groceries"})
+    refuse(("category-delete", "n_clicks"), {("category-editing", "data"): "Travel"})
+    refuse(("category-delete-confirm", "submit_n_clicks"), {("category-editing", "data"): "Travel"})
+    refuse(("rule-add", "n_clicks"), {("rule-pattern", "value"): "air", ("rule-category", "value"): "Travel",
+                                      ("rule-apply", "value"): True})
+    refuse(({"type": "rule-delete", "rule": 1}, "n_clicks"))
+    refuse(("auto-threshold", "value"), value=0.7)
+
+
 def main():
     assert settings.DEMO_MODE, "run with MONEYTRACKER_MODE=demo"
     client = DashClient(app_module.app.server.test_client())
@@ -37,48 +105,37 @@ def main():
     df = repo.load_transactions()
     assert len(df) == len(pd.read_csv(settings.DEMO_DATA_PATH))
     assert set(df["Card"]) == {"demo_card"}
+    before = repo.export_csv(), repo.categories().to_dict("records")
 
     # Changes are refused
-    assert refused(lambda: repo.update_transactions([{"id": int(df["id"].iloc[0]), "Notes": "x"}]))
+    first = int(df["id"].iloc[0])
+    assert refused(lambda: repo.update_transactions([{"id": first, "Notes": "x"}]))
+    assert refused(lambda: repo.set_category([first], "Travel"))
     assert refused(lambda: repo.undo_import("any"))
+    assert refused(lambda: repo.add_rule("air", "Travel"))
+    assert refused(lambda: repo.set_setting("auto_threshold", 0.7))
     uploads, _ = importer.read_uploads([data_url(BMO_CSV)], ["bmo.csv"])
-    assert refused(lambda: repo.import_transactions(*importer.from_store(importer.to_store(uploads))))
+    assert refused(lambda: repo.import_transactions(*importer.to_import(importer.to_store(uploads))))
 
-    # The controls are switched off
-    page = client.visit("/")
-    for component_id in ("upload-data", "run-updater-btn", "editor-toggle-btn", "confirm-save-btn"):
-        assert find_props(page, component_id)["disabled"] is True, component_id
-    rows = find_props(page, "root-data-table")["data"]
-
-    # ...and a hand-made request is refused by the server too
-    client.call(("upload-data", "contents"), {
-        ("upload-data", "contents"): [data_url(BMO_CSV)],
-        ("upload-data", "filename"): ["../../pwned.csv"],
-    }, status=204)
-    client.call(("run-updater-btn", "n_clicks"), {
-        ("run-updater-btn", "n_clicks"): 1,
-        ("temp-df-store", "data"): importer.to_store(uploads),
-    }, status=204)
-    client.call(("undo-import-btn", "n_clicks"), {
-        ("undo-import-btn", "n_clicks"): 1,
-        ("last-import-store", "data"): "any",
-    }, status=204)
-    client.call(("confirm-save-btn", "n_clicks"), {
-        ("confirm-save-btn", "n_clicks"): 1,
-        ("root-data-table", "data"): [dict(row, Notes="changed") for row in rows],
-        ("editor-mode-flag", "data"): True,
-    }, output="transaction-summary", status=204)
-    assert repo.load_transactions()["Notes"].isna().all()
+    # The controls are switched off, and a hand-made request is refused by the server too
+    check_controls_are_off(client)
+    check_requests_are_refused(client, df)
+    assert (repo.export_csv(), repo.categories().to_dict("records")) == before
+    assert repo.rules().empty and categorize.auto_threshold() == categorize.AUTO_THRESHOLD
 
     # Every page works, with the demo data
-    for path in ["/", "/analysis", "/tools/cashback", "/tools/50_30_20"]:
-        client.visit(path)
+    for path in PAGES:
+        assert client.visit(path), path
     preset = id_key(period_ids("analysis")["preset"])
     out = client.call((preset, "value"), {
         (preset, "value"): "all",
         ("grouping-dropdown", "value"): "Category",
     })
     assert len(out["monthly-spending-chart"]["figure"]["data"]) > 1
+
+    # The backtest only reads, so it runs in the demo too
+    out = client.call(("backtest-run", "n_clicks"), {("backtest-run", "n_clicks"): 1})
+    assert texts(out["backtest-result"]["children"])[0].startswith("Replayed 12 months")
 
     # Exporting the demo data is allowed
     out = client.call(("export-csv-btn", "n_clicks"), {("export-csv-btn", "n_clicks"): 1})

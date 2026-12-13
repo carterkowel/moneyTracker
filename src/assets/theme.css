@@ -16,6 +16,7 @@
   --mt-accent-hover: #172C48;
   --mt-accent-soft: #E8EDF3;
   --mt-attention: #FBF3E2; /* rows that need a look, e.g. uncategorized */
+  --mt-control-border: #8F8B82; /* form fields: at least 3:1 against white and the page */
   --mt-radius: 6px;
   --mt-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
@@ -87,12 +88,28 @@ hr {
   --bs-btn-disabled-bg: var(--mt-accent);
   --bs-btn-disabled-border-color: var(--mt-accent);
 }
+.btn-outline-primary {
+  --bs-btn-color: var(--mt-accent);
+  --bs-btn-border-color: var(--mt-accent);
+  --bs-btn-hover-color: #FFFFFF;
+  --bs-btn-hover-bg: var(--mt-accent);
+  --bs-btn-hover-border-color: var(--mt-accent);
+  --bs-btn-active-color: #FFFFFF;
+  --bs-btn-active-bg: var(--mt-accent-hover);
+  --bs-btn-active-border-color: var(--mt-accent-hover);
+  --bs-btn-disabled-color: var(--mt-accent);
+  --bs-btn-disabled-border-color: var(--mt-accent);
+}
 .btn-outline-secondary {
   --bs-btn-color: var(--mt-text);
   --bs-btn-border-color: var(--mt-border-strong);
   --bs-btn-hover-color: var(--mt-text);
   --bs-btn-hover-bg: var(--mt-surface-muted);
   --bs-btn-hover-border-color: var(--mt-border-strong);
+}
+.btn-link {
+  --bs-btn-color: var(--mt-accent);
+  --bs-btn-hover-color: var(--mt-accent-hover);
 }
 
 /* Panels: cards, dialogs and charts sit on white with a hairline border */
@@ -120,7 +137,20 @@ hr {
   --bs-alert-border-color: #C9D4E2;
 }
 
-/* Form fields */
+/* Form fields: white, with a border you can find */
+.form-control,
+.form-select,
+.Select-control {
+  background-color: var(--mt-surface);
+  border-color: var(--mt-control-border);
+}
+.form-check-input {
+  border-color: var(--mt-control-border);
+}
+.form-check-input:checked {
+  background-color: var(--mt-accent);
+  border-color: var(--mt-accent);
+}
 .mt-label {
   color: var(--mt-muted);
   font-size: 0.8125rem;
@@ -190,9 +220,111 @@ hr {
   display: none;
 }
 
-/* Tables: line numbers up so columns of amounts compare at a glance */
+/* Amounts line up so a column of them compares at a glance */
+.mt-amount,
 .dash-spreadsheet-container td {
   font-variant-numeric: tabular-nums;
+}
+.mt-nowrap {
+  white-space: nowrap;
+}
+
+/*
+ * Tables built with AG Grid (dash-ag-grid). The grid sets its own variables
+ * under a zero-specificity :where() rule, so these win.
+ */
+.mt-grid,
+.mt-grid [class*="ag-theme-params-"] {
+  --ag-font-family: var(--mt-font);
+  --ag-font-size: 14px;
+  --ag-foreground-color: var(--mt-text);
+  --ag-text-color: var(--mt-text);
+  --ag-background-color: var(--mt-surface);
+  --ag-header-background-color: var(--mt-surface-muted);
+  --ag-header-text-color: var(--mt-muted);
+  --ag-header-font-weight: 600;
+  --ag-border-color: var(--mt-border);
+  --ag-wrapper-border-radius: var(--mt-radius);
+  --ag-border-radius: 4px;
+  --ag-accent-color: var(--mt-accent);
+  --ag-row-hover-color: rgba(31, 58, 95, 0.04);
+  --ag-selected-row-background-color: var(--mt-accent-soft);
+  --ag-odd-row-background-color: var(--mt-surface);
+  --ag-wrapper-border: 1px solid var(--mt-border);
+  --ag-spacing: 6px;
+}
+.mt-grid .ag-right-aligned-cell {
+  font-variant-numeric: tabular-nums;
+}
+/* Rows that need a look: uncategorized, or a guess to check */
+.mt-grid .ag-row.mt-row-review {
+  background-color: var(--mt-attention);
+}
+/* Cells you can change on click */
+.mt-grid .ag-cell.mt-editable {
+  cursor: pointer;
+}
+.mt-grid .ag-cell.mt-editable:hover {
+  box-shadow: inset 0 0 0 1px var(--mt-border-strong);
+}
+
+/* The Transactions page: the review list, the toolbar and the save message */
+.mt-review-item {
+  border-top: 1px solid var(--mt-border);
+  padding: 0.6rem 0;
+}
+.mt-review-item .form-check {
+  margin-bottom: 0;
+}
+.mt-search {
+  flex: 0 1 20rem;
+}
+.mt-review-item:first-child {
+  border-top: none;
+}
+.mt-review-other {
+  display: inline-block;
+  min-width: 12rem;
+  vertical-align: middle;
+}
+.mt-toolbar {
+  align-items: center;
+}
+.mt-status {
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0.5rem;
+  min-height: 1.5rem;
+}
+
+/* The Settings page */
+.mt-table {
+  --bs-table-bg: transparent;
+  --bs-table-active-bg: var(--mt-accent-soft);
+  margin-bottom: 0.5rem;
+}
+.mt-table th {
+  color: var(--mt-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.mt-table td,
+.mt-table th {
+  border-color: var(--mt-border);
+  vertical-align: middle;
+}
+.mt-table-narrow {
+  max-width: 34rem;
+}
+.mt-swatch {
+  border-radius: 2px;
+  display: inline-block;
+  height: 0.75rem;
+  margin-right: 0.5rem;
+  vertical-align: -1px;
+  width: 0.75rem;
+}
+.mt-colors .form-check-inline {
+  margin-right: 1.25rem;
 }
 
 .mt-footer a {

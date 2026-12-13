@@ -31,8 +31,9 @@ def test_scotia_csv_card_comes_from_the_file_name():
         assert set(statement.transactions["Card"]) == {card}
         assert statement.transactions["Amount"].tolist() == [54.32, 18.20, -200.00, -15.00]
 
-    with pytest.raises(StatementError, match="Put Momentum or Scene in the file name"):
-        parse_statement(SCOTIA_CSV, "statement.csv")
+    # Without a hint the card is left for you to choose when importing
+    statement = parse_statement(SCOTIA_CSV, "statement.csv")
+    assert statement.card is None and statement.transactions["Card"].isna().all()
 
 
 def test_csv_that_isnt_utf8():

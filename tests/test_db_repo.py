@@ -22,10 +22,17 @@ def query(sql, *params):
 
 
 def table_rows():
-    """Every transaction as the Edit & Upload table holds it."""
+    """Every transaction as rows of a table, with every editable field."""
     df = repo.load_transactions()
     df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
-    return df.drop(columns=["Necessity", "Source"]).to_dict("records")
+    return df.drop(columns=["Necessity", "Source", "Confidence", "Reason"]).to_dict("records")
+
+
+def guessed(rows, sources, confidences):
+    """transactions(rows) as the categorizer labeled them."""
+    batch = transactions(rows)
+    batch["Source"], batch["Confidence"] = sources, confidences
+    return batch
 
 
 # ---------- Creating the database ----------
@@ -54,14 +61,58 @@ def test_a_newer_database_is_refused(data_dir):
         db.init_db()
 
 
-def test_respelling_a_category_reaches_its_transactions(data_dir, monkeypatch):
-    repo.import_transactions(FILES, transactions([("2025-11-03", 5.0, "X", "bmo_cashback", "Groceries")]))
-    config = [("groceries" if name == "Groceries" else name, necessity) for name, necessity in db.load_category_config()]
-    monkeypatch.setattr(db, "load_category_config", lambda: config)
+def test_categories_come_from_the_config_once(data_dir):
+    """After the first start, categories are yours to change on the Settings page."""
+    repo.update_category("Groceries", "Food", "Needs", "#5A8F29")
+    repo.delete_category("Travel")
+    db.init_db()
+    names = repo.category_names()
+    assert "Food" in names and "Groceries" not in names and "Travel" not in names
+
+
+# Version 1's tables (Phase 1), to check the upgrade
+SCHEMA_V1 = """
+CREATE TABLE categories (name TEXT PRIMARY KEY COLLATE NOCASE,
+    necessity TEXT NOT NULL CHECK (necessity IN ('Needs', 'Wants')), color TEXT NOT NULL, sort_order INTEGER NOT NULL);
+CREATE TABLE imports (id INTEGER PRIMARY KEY, batch_id TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT, card TEXT,
+    period_start TEXT, period_end TEXT, rows_added INTEGER NOT NULL DEFAULT 0,
+    duplicates INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE transactions (id INTEGER PRIMARY KEY, date TEXT NOT NULL, amount_cents INTEGER NOT NULL,
+    description_raw TEXT NOT NULL, merchant TEXT, card TEXT NOT NULL,
+    category TEXT REFERENCES categories (name) ON UPDATE CASCADE,
+    category_source TEXT CHECK (category_source IN ('rule', 'memory', 'model', 'manual', 'legacy')),
+    confidence REAL, import_id INTEGER REFERENCES imports (id) ON DELETE CASCADE, notes TEXT);
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+INSERT INTO categories VALUES ('Groceries', 'Needs', '#5A8F29', 0), ('Pets', 'Needs', '#6E6E6E', 1);
+INSERT INTO imports VALUES (1, 'b1', 'nov.csv', 'abc', 'bmo_cashback', NULL, NULL, 2, 0, '2025-12-01T10:00:00');
+INSERT INTO transactions VALUES
+    (1, '2025-11-03', 4567, 'SAVE ON FOODS #2231', NULL, 'bmo_cashback', 'Groceries', 'legacy', NULL, NULL, 'weekly'),
+    (2, '2025-11-04', 999, 'PET STORE', NULL, 'bmo_cashback', 'Pets', 'rule', NULL, 1, NULL),
+    (3, '2025-11-05', 500, 'MYSTERY', NULL, 'bmo_cashback', NULL, 'legacy', NULL, 1, NULL);
+PRAGMA user_version = 1;
+"""
+
+
+def test_a_version_1_database_is_upgraded(data_dir):
+    os.remove(settings.DB_PATH)
+    conn = sqlite3.connect(settings.DB_PATH)
+    conn.executescript(SCHEMA_V1)
+    conn.close()
 
     db.init_db()
-    assert "groceries" in repo.category_names() and "Groceries" not in repo.category_names()
-    assert repo.load_transactions()["Category"].tolist() == ["groceries"]
+    assert query("PRAGMA user_version") == [(db.SCHEMA_VERSION,)]
+    df = repo.load_transactions().set_index("id")
+    assert df.loc[1, ["Category", "Source", "Notes", "Merchant"]].tolist() == ["Groceries", "legacy", "weekly",
+                                                                              "SAVE ON FOODS"]
+    assert df.loc[3, ["Category", "Source"]].tolist() == ["Uncategorized", None], "no source without a category"
+    assert repo.category_names() == ["Groceries", "Pets"], "your categories, not the config's"
+    assert any(name.endswith("-before-upgrade-to-v2.db") for name in os.listdir(settings.BACKUP_DIR))
+
+    # Version 2 can do what version 1 couldn't
+    rule_id = repo.add_rule("pet store", "Pets")
+    repo.set_category([3], "Pets", source="seed", confidence=0.6)
+    assert repo.rules()["id"].tolist() == [rule_id]
+    assert repo.undo_import("b1") == 2, "imports still own their transactions"
 
 
 # ---------- Moving root.csv into the database ----------
@@ -83,7 +134,7 @@ def test_root_csv_moves_into_the_database(data_dir):
     assert df.groupby(df["Date"].dt.strftime("%Y-%m"))["Amount"].sum().round(2).to_dict() == expected.to_dict()
 
     assert df.loc["PHARMACY ONE", "Category"] == "Wellbeing/Health Care", "respelled; spaces collapsed"
-    assert df.loc["MYSTERY", ["Category", "Necessity", "Source"]].tolist() == ["Uncategorized", "Unknown", "legacy"]
+    assert df.loc["MYSTERY", ["Category", "Necessity", "Source"]].tolist() == ["Uncategorized", "Unknown", None]
     assert df.loc["PET STORE", ["Category", "Necessity"]].tolist() == ["Pets", "Needs"], "a new category is added"
     assert df.loc["REFUND", ["Card", "Category"]].tolist() == ["", "Uncategorized"]
 
@@ -129,7 +180,8 @@ def test_import_adds_new_transactions_and_skips_ones_already_there(data_dir):
     assert (result["categorized"], result["uncategorized"]) == (1, 3)
 
     groceries = repo.load_transactions().set_index("Description").loc["SAVE ON FOODS #2231 VANCOUVER BC"]
-    assert groceries[["Category", "Necessity", "Source"]].tolist() == ["Groceries", "Needs", "rule"]
+    assert groceries[["Category", "Necessity", "Source", "Merchant"]].tolist() == [
+        "Groceries", "Needs", "manual", "SAVE ON FOODS"], "a category without a source was set by hand"
 
     # The same statement again, its descriptions printed a little differently
     again = batch.assign(Description=batch["Description"].str.replace(" VANCOUVER BC", ""))
@@ -174,10 +226,10 @@ def test_undo_removes_one_import_and_its_edits(data_dir):
 # ---------- Editing ----------
 
 def test_edits_are_saved_by_id_and_only_when_changed(data_dir):
-    repo.import_transactions(FILES, transactions([
+    repo.import_transactions(FILES, guessed([
         ("2025-11-03", 45.67, "SAVE ON FOODS", "bmo_cashback", "Groceries"),
         ("2025-11-04", 9.99, "NETFLIX", "bmo_cashback"),
-    ]))
+    ], ["seed", None], [0.9, None]))
     rows = table_rows()
     netflix = next(row for row in rows if row["Description"] == "NETFLIX")
     netflix.update(Category="recreation/entertainment", Notes="  shared   with Sam ")
@@ -186,7 +238,8 @@ def test_edits_are_saved_by_id_and_only_when_changed(data_dir):
     df = repo.load_transactions().set_index("Description")
     assert df.loc["NETFLIX", ["Category", "Necessity", "Source", "Notes"]].tolist() == [
         "Recreation/entertainment", "Wants", "manual", "shared with Sam"]
-    assert df.loc["SAVE ON FOODS", "Source"] == "rule", "rows that didn't change are left alone"
+    assert df.loc["SAVE ON FOODS", ["Source", "Confidence"]].tolist() == ["seed", 0.9], \
+        "rows that didn't change are left alone"
 
     backups = len(os.listdir(settings.BACKUP_DIR))
     assert repo.update_transactions(table_rows()) == 0
@@ -209,9 +262,159 @@ def test_bad_values_are_refused_and_nothing_is_saved(data_dir, field, value, mes
     assert repo.load_transactions()["Notes"].isna().all()
 
 
+def test_one_rows_problem_needs_no_row_label(data_dir):
+    """The details dialog edits one transaction, so its errors don't name the row."""
+    repo.import_transactions(FILES, transactions([("2025-11-03", 45.67, "SAVE ON FOODS", "bmo_cashback")]))
+    [row] = table_rows()
+    with pytest.raises(ValueError, match=r"^The amount 'x' isn't a number\.$"):
+        repo.update_transactions([{"id": row["id"], "Date": "2025-11-03", "Amount": "x"}])
+
+
+def test_editing_the_description_cleans_the_merchant_again(data_dir):
+    repo.import_transactions(FILES, transactions([("2025-11-03", 5.0, "SQ *JJ BEAN #23 VANCOUVER BC", "bmo_cashback")]))
+    [row] = table_rows()
+    assert row["Merchant"] == "JJ BEAN"
+    repo.update_transactions([{"id": row["id"], "Description": "SQ *MATCHSTICK COFFEE VANCOUVER BC"}])
+    assert repo.load_transactions()["Merchant"].tolist() == ["MATCHSTICK COFFEE"]
+
+
 def test_rows_that_are_gone_are_refused(data_dir):
     with pytest.raises(ValueError, match="Reload the page"):
         repo.update_transactions([{"id": 12345, "Notes": "x"}])
+
+
+def test_set_category_and_undo(data_dir):
+    repo.import_transactions(FILES, guessed([
+        ("2025-11-03", 45.67, "SAVE ON FOODS", "bmo_cashback", "Groceries"),
+        ("2025-11-04", 9.99, "NETFLIX", "bmo_cashback"),
+    ], ["model", None], [0.7, None]))
+    ids = repo.load_transactions()["id"].tolist()
+    version = repo.labels_version()
+
+    before = repo.set_category(ids, "restaurants")
+    df = repo.load_transactions()
+    assert df["Category"].tolist() == ["Restaurants"] * 2 and df["Source"].tolist() == ["manual"] * 2
+    assert repo.labels_version() > version, "the categorizer learns again"
+
+    assert repo.restore(before) == 2
+    df = repo.load_transactions().set_index("Description")
+    assert df.loc["SAVE ON FOODS", ["Category", "Source", "Confidence"]].tolist() == ["Groceries", "model", 0.7]
+    assert df.loc["NETFLIX", ["Category", "Source"]].tolist() == ["Uncategorized", None]
+
+    repo.set_category(ids, "Uncategorized")
+    assert repo.load_transactions()["Source"].isna().all(), "no source without a category"
+    with pytest.raises(ValueError, match="isn't one of your categories"):
+        repo.set_category(ids, "Pets")
+    assert repo.set_category([], "Groceries") == []
+
+
+def test_review_holds_uncategorized_and_unsure_guesses(data_dir):
+    repo.import_transactions(FILES, guessed([
+        ("2025-11-01", 1.0, "SURE GUESS", "bmo_cashback", "Groceries"),
+        ("2025-11-02", 1.0, "UNSURE GUESS", "bmo_cashback", "Groceries"),
+        ("2025-11-03", 1.0, "YOURS", "bmo_cashback", "Groceries"),
+        ("2025-11-04", 1.0, "UNKNOWN", "bmo_cashback"),
+    ], ["memory", "model", "manual", None], [0.95, 0.7, None, None]))
+    ids = repo.load_transactions().set_index("Description")["id"]
+
+    assert repo.needs_review(0.85) == [ids["UNKNOWN"], ids["UNSURE GUESS"]], "newest first"
+    assert repo.needs_review(0.6) == [ids["UNKNOWN"]]
+    assert repo.needs_review(0.99) == [ids["UNKNOWN"], ids["UNSURE GUESS"], ids["SURE GUESS"]]
+
+    before = repo.confirm_categories(repo.needs_review(0.99))
+    assert [row["id"] for row in before] == sorted([ids["UNSURE GUESS"], ids["SURE GUESS"]])
+    assert repo.needs_review(0.99) == [ids["UNKNOWN"]], "accepted guesses are yours now"
+    assert repo.load_transactions().set_index("Description").loc["UNSURE GUESS", "Source"] == "manual"
+
+
+# ---------- Categories and rules ----------
+
+def test_add_rename_merge_and_delete_categories(data_dir):
+    repo.import_transactions(FILES, transactions([("2025-11-03", 5.0, "VET", "bmo_cashback")]))
+    [vet] = repo.load_transactions()["id"].tolist()
+
+    assert repo.add_category("  Pets ", "Needs", "#6e6e6e") == "Pets"
+    assert repo.categories().set_index("name").loc["Pets", "color"] == "#6E6E6E"
+    for name, necessity, color, message in [("pets", "Needs", "#6E6E6E", "already a category"),
+                                            ("Uncategorized", "Needs", "#6E6E6E", "kept for transactions"),
+                                            ("Kids", "Maybe", "#6E6E6E", "Needs or Wants"),
+                                            ("Kids", "Needs", "grey", "Choose a color"),
+                                            ("", "Needs", "#6E6E6E", "Give the category a name")]:
+        with pytest.raises(ValueError, match=message):
+            repo.add_category(name, necessity, color)
+
+    repo.set_category([vet], "Pets")
+    rule_id = repo.add_rule("vet", "Pets")
+    repo.update_category("Pets", "Animals", "Wants", "#6E6E6E")
+    assert repo.load_transactions()["Category"].tolist() == ["Animals"], "transactions follow a new name"
+    assert repo.rules()["category"].tolist() == ["Animals"], "and so do rules"
+    repo.update_category("Animals", "animals", "Wants", "#6E6E6E")
+    assert repo.load_transactions()["Category"].tolist() == ["animals"], "a change of case too"
+    with pytest.raises(ValueError, match="Merge into it instead"):
+        repo.update_category("animals", "Groceries", "Needs", "#6E6E6E")
+
+    with pytest.raises(ValueError, match="1 transaction uses 'animals'"):
+        repo.delete_category("animals")
+    assert repo.merge_category("animals", "Miscellaneous") == 1
+    assert repo.load_transactions()["Category"].tolist() == ["Miscellaneous"]
+    assert repo.rules().set_index("id").loc[rule_id, "category"] == "Miscellaneous"
+    assert "animals" not in repo.category_names()
+
+    repo.add_category("Unused", "Wants", "#6E6E6E")
+    repo.add_rule("something", "Unused")
+    assert repo.delete_category("unused") == "Unused"
+    assert "Unused" not in repo.category_names()
+    assert repo.rules()["category"].tolist() == ["Miscellaneous"], "its rules went with it"
+
+
+def test_category_usage_counts_transactions_and_rules(data_dir):
+    repo.import_transactions(FILES, transactions([("2025-11-03", 5.0, "A", "bmo_cashback", "Groceries"),
+                                                  ("2025-11-04", 5.0, "B", "bmo_cashback", "Groceries")]))
+    repo.add_rule("a", "Groceries")
+    usage = repo.category_usage().set_index("name")
+    assert usage.loc["Groceries", ["transactions", "rules"]].tolist() == [2, 1]
+    assert usage.loc["Travel", ["transactions", "rules"]].tolist() == [0, 0]
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"pattern": "   "}, "Enter the words to look for"),
+    ({"pattern": "*!"}, "at least one letter or number"),
+    ({"pattern": "([", "is_regex": True}, "isn't a valid regular expression"),
+    ({"pattern": "x", "min_amount": 20, "max_amount": 10}, "smallest amount is more than the largest"),
+    ({"pattern": "x", "category": "Pets"}, "Choose one of your categories"),
+])
+def test_bad_rules_are_refused(data_dir, kwargs, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        repo.add_rule(**{"category": "Groceries", **kwargs})
+    assert repo.rules().empty
+
+
+def test_rules_are_stored_newest_first(data_dir):
+    first = repo.add_rule("jj bean", "restaurants")
+    second = repo.add_rule(r"^UBER\b", "Transportation", is_regex=True, card="scotia_scene", min_amount="5",
+                           max_amount=40.5)
+    df = repo.rules()
+    assert df["id"].tolist() == [second, first]
+    assert df.iloc[0][["pattern", "is_regex", "category", "card", "min_cents", "max_cents"]].tolist() == [
+        r"^UBER\b", True, "Transportation", "scotia_scene", 500, 4050]
+    assert df.iloc[1]["category"] == "Restaurants", "spelled as the category is"
+    repo.delete_rule(second)
+    assert repo.rules()["id"].tolist() == [first]
+
+
+def test_cards_in_your_data(data_dir):
+    repo.import_transactions(FILES, transactions([("2025-11-03", 5.0, "A", "scotia_scene"),
+                                                  ("2025-11-04", 5.0, "B", "bmo_cashback"),
+                                                  ("2025-11-05", 5.0, "C", "bmo_cashback")]))
+    assert repo.cards() == ["bmo_cashback", "scotia_scene"]
+
+
+def test_settings_are_kept(data_dir):
+    assert repo.get_setting("auto_threshold", 0.85) == 0.85
+    version = repo.labels_version()
+    repo.set_setting("auto_threshold", 0.9)
+    assert repo.get_setting("auto_threshold") == 0.9
+    assert repo.labels_version() > version, "the review list depends on it"
 
 
 # ---------- Backups and export ----------
@@ -249,4 +452,12 @@ def test_demo_mode_refuses_changes(data_dir, monkeypatch):
         repo.update_transactions([{"id": 1, "Notes": "x"}])
     with pytest.raises(PermissionError):
         repo.undo_import("any")
+    for change in (lambda: repo.set_category([1], "Groceries"), lambda: repo.confirm_categories([1]),
+                   lambda: repo.restore([{"id": 1}]), lambda: repo.add_rule("x", "Groceries"),
+                   lambda: repo.delete_rule(1), lambda: repo.add_category("X", "Needs", "#6E6E6E"),
+                   lambda: repo.update_category("Groceries", "Food", "Needs", "#5A8F29"),
+                   lambda: repo.merge_category("Travel", "Groceries"), lambda: repo.delete_category("Travel"),
+                   lambda: repo.set_setting("auto_threshold", 0.9)):
+        with pytest.raises(PermissionError):
+            change()
     assert db.backup("test") is None
