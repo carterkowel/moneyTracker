@@ -1,38 +1,30 @@
 from dash import html, dcc
 
-from utils import MAX_UPLOAD_BYTES
+from core.importer import MAX_UPLOAD_BYTES
 
 def upload_statements(disabled=False):
     return html.Div([
-        html.H4("Upload Statements"),
+        html.H4("Upload statements"),
 
         dcc.Upload(
             id='upload-data',
             children=html.Div([
-                'Drag and Drop or ',
-                html.A(
-                    'Select Statements/CSVs',
-                    style={'color': 'blue', 'textDecoration': 'underline'}
-                )
+                html.Div([
+                    'Drop statements here or ',
+                    html.Span('choose files', className="link-primary text-decoration-underline"),
+                ]),
+                html.Div(
+                    f"BMO or Scotia CSV exports, or BMO PDF statements, up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MB each",
+                    className="small mt-1"
+                ),
             ]),
-            style={
-                'width': '100%',
-                'height': '60px',
-                'lineHeight': '60px',
-                'borderWidth': '1px',
-                'borderStyle': 'dashed',
-                'borderRadius': '5px',
-                'textAlign': 'center',
-                'margin': '10px'
-            },
+            className="mt-dropzone",
+            style_active={"borderColor": "#1F3A5F", "borderStyle": "solid", "backgroundColor": "#E8EDF3"},
             accept=".csv,.pdf",
             max_size=MAX_UPLOAD_BYTES,
             multiple=True,
             disabled=disabled
         ),
 
-        html.Div(
-            id='upload-output',
-            style={"whiteSpace": "pre-wrap", "marginTop": "1rem"}
-        )
+        html.Div(id='upload-output', className="mt-report")
     ])

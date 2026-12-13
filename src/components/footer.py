@@ -18,12 +18,14 @@ footer = html.Footer(
                         html.I(className=f"{link['icon']} fa-lg"),
                         href=link["url"],
                         target="_blank",
-                        className="me-4 text-dark"
+                        rel="noopener noreferrer",
+                        className="me-4"
                     )
                     for link in footer_links
                 ],
                 className="text-center py-3"
             )
         ]
-    )
+    ),
+    className="mt-footer"
 )

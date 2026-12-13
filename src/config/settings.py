@@ -6,3 +6,13 @@ load_dotenv()
 
 # Demo mode: True if MONEYTRACKER_MODE=demo, else False
 DEMO_MODE = os.getenv("MONEYTRACKER_MODE", "prod") == "demo"
+
+SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_DIR = os.path.join(SRC_DIR, "config")
+DEMO_DATA_PATH = os.path.join(SRC_DIR, "data", "demo", "demo.csv")
+
+# Your own data: the database, its backups, and the old root.csv.
+# Set MONEYTRACKER_DATA_DIR to keep it somewhere else, e.g. a synced folder.
+PERSONAL_DIR = os.path.abspath(os.getenv("MONEYTRACKER_DATA_DIR") or os.path.join(SRC_DIR, "data", "personal"))
+DB_PATH = os.path.join(PERSONAL_DIR, "moneytracker.db")
+BACKUP_DIR = os.path.join(PERSONAL_DIR, "backups")

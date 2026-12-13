@@ -1,225 +1,36 @@
 """
-Read uploaded credit card statements into a standard table of transactions.
-
-Supported formats: BMO CashBack CSV exports and PDF statements, and Scotia
-(Momentum, Scene) CSV exports.
-
-Uploads are parsed in memory and never written to disk. The file name the
-browser sends is only shown in messages and used as a hint for which Scotia
-card a CSV belongs to; it is never used to build a path.
+BMO CashBack Mastercard: PDF statements, in both the current layout and the
+one used until early 2023. The transactions are checked against the
+statement's subtotal before they are accepted.
 """
-import base64
-import binascii
-import io
-import json
 import math
-import os
 import re
 from datetime import datetime
 
-import fitz as pymupdf
 import pandas as pd
 
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # per file; real statements are well under 1 MB
+from .common import StatementError, is_pdf, make_statement, pdf_text
 
-COLUMNS = ["Date", "Amount", "Description", "Card", "Category", "Necessity"]
-
-CARD_NAMES = {
-    "bmo_cashback": "BMO CashBack",
-    "scotia_momentum": "Scotia Momentum",
-    "scotia_scene": "Scotia Scene",
-}
-
-STATEMENT_RULES_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "statement_rules.json"
-)
+CARD = "bmo_cashback"
+FORMAT = "BMO CashBack PDF"
 
 # Column headings that only BMO PDF statements print above their transactions
-BMO_PDF_HEADERS = (
+HEADERS = (
     re.compile(r"TRANS\s+DATE\s+POSTING\s+DATE\s+DESCRIPTION\s+AMOUNT", re.IGNORECASE),  # current layout
     re.compile(r"DATE\s+DESCRIPTION\s+REFERENCE NO\.\s+AMOUNT", re.IGNORECASE),  # layout up to early 2023
 )
 
-
-class StatementError(ValueError):
-    """A statement couldn't be read. The message is shown to the user as is."""
-
-
-# Core Functions:
-def decode_upload(content):
-    """
-    Turn the data URL that dcc.Upload sends into the file's bytes.
-
-    Args:
-        content (str): A data URL, "data:<type>;base64,<data>".
-
-    Returns:
-        bytes: The file's contents.
-
-    Raises:
-        StatementError: If the upload is malformed or over MAX_UPLOAD_BYTES.
-    """
-    try:
-        _, encoded = content.split(",", 1)
-    except (AttributeError, ValueError):
-        raise StatementError("The upload was empty or malformed.") from None
-
-    too_big = f"The file is over the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."
-
-    # A rough check before decoding, so a huge upload isn't decoded at all
-    if len(encoded) > (MAX_UPLOAD_BYTES * 4) // 3 + 4:
-        raise StatementError(too_big)
-
-    try:
-        raw = base64.b64decode(encoded, validate=True)
-    except (binascii.Error, ValueError):
-        raise StatementError("The upload couldn't be decoded.") from None
-
-    if len(raw) > MAX_UPLOAD_BYTES:
-        raise StatementError(too_big)
-    return raw
+# e.g. "Nov. 3, 2025 - Dec. 2, 2025"
+PERIOD = re.compile(r"([A-Za-z]+)\.?\s+(\d{1,2}),\s+(\d{4})\s*-\s*([A-Za-z]+)\.?\s+(\d{1,2}),\s+(\d{4})")
 
 
-def detect_statement(raw, filename=""):
-    """
-    Work out which kind of statement a file is from its contents.
-
-    Args:
-        raw (bytes): The file's contents.
-        filename (str): The name the browser sent. Only used to tell Scotia
-            Momentum and Scene CSVs apart, because those files don't say.
-
-    Returns:
-        tuple: (file_type, card_type), e.g. ("pdf", "bmo_cashback").
-
-    Raises:
-        StatementError: If the file isn't a supported statement.
-    """
-    if b"%PDF-" in raw[:1024]:
-        text, _ = read_pdf(raw)
-        if any(header.search(text) for header in BMO_PDF_HEADERS):
-            return "pdf", "bmo_cashback"
-        if re.search(r"scotia", text, re.IGNORECASE):
-            raise StatementError(
-                "Scotia PDF statements aren't supported yet. "
-                "Upload the CSV export from Scotia online banking instead."
-            )
-        raise StatementError("This PDF doesn't look like a BMO CashBack statement, the only PDF supported so far.")
-
-    text = decode_text(raw)
-    if "Transaction Amount" in text and "Card #" in text:
-        return "csv", "bmo_cashback"
-
-    if {"Date", "Amount", "Description"} <= csv_columns(text):
-        name = (filename or "").lower()
-        if "momentum" in name:
-            return "csv", "scotia_momentum"
-        if "scene" in name:
-            return "csv", "scotia_scene"
-        raise StatementError(
-            "This looks like a Scotia CSV, but the file doesn't say which card it's from. "
-            "Put Momentum or Scene in the file name and upload it again."
-        )
-
-    raise StatementError("Unrecognized file. Upload a BMO or Scotia CSV export, or a BMO PDF statement.")
+def detect(raw, filename=""):
+    return is_pdf(raw) and any(header.search(pdf_text(raw)) for header in HEADERS)
 
 
-def process_statement(raw, file_type, card_type):
-    """
-    Parse one statement into a standardized DataFrame of transactions.
-
-    Credits (negative amounts) are kept as refunds, which lower spending,
-    except payments and reward redemptions, which are returned separately.
-
-    Args:
-        raw (bytes): The file's contents.
-        file_type (str): 'csv' or 'pdf', from detect_statement.
-        card_type (str): 'bmo_cashback', 'scotia_momentum' or 'scotia_scene'.
-
-    Returns:
-        tuple:
-            - pd.DataFrame: Transactions with columns COLUMNS.
-            - pd.DataFrame: Payments and reward credits that were left out.
-
-    Raises:
-        StatementError: If the statement can't be read.
-    """
-    try:
-        if file_type == "csv" and card_type == "bmo_cashback":
-            df = process_bmo_csv(raw)
-        elif file_type == "csv" and card_type in ("scotia_momentum", "scotia_scene"):
-            df = process_scotia_csv(raw, card_type)
-        elif file_type == "pdf" and card_type == "bmo_cashback":
-            df = process_bmo_pdf(raw)
-        else:
-            raise StatementError(f"There's no reader for {file_type} statements from {card_type}.")
-    except StatementError:
-        raise
-    except (ValueError, KeyError) as e:
-        raise StatementError(f"Couldn't read this statement: {e}") from e
-
-    df["Amount"] = pd.to_numeric(df["Amount"], errors="coerce").round(2)
-    df = df.dropna(subset=["Date", "Amount"])
-
-    skip_phrases = load_skip_phrases()
-    skipped = (df["Amount"] < 0) & df["Description"].map(lambda d: is_payment_or_reward(d, skip_phrases))
-    return df[~skipped].reset_index(drop=True), df[skipped].reset_index(drop=True)
-
-
-# Card Specific Functions:
-def process_bmo_csv(raw):
-    """
-    Process a BMO CSV export into a standardized DataFrame.
-
-    Args:
-        raw (bytes): The CSV file's contents.
-
-    Returns:
-        pd.DataFrame: Transactions with columns COLUMNS.
-    """
-    df_raw = pd.read_csv(io.StringIO(decode_text(raw)), skiprows=1)  # skip timestamp row
-
-    df = df_raw.rename(columns={
-        "Transaction Date": "Date",
-        "Transaction Amount": "Amount",
-    })[["Date", "Amount", "Description"]].copy()
-    df["Date"] = pd.to_datetime(df["Date"], format="%Y%m%d")
-
-    return standardize(df, "bmo_cashback")
-
-
-def process_scotia_csv(raw, card_type):
-    """
-    Process a Scotia CSV export into a standardized DataFrame.
-
-    Args:
-        raw (bytes): The CSV file's contents.
-        card_type (str): 'scotia_momentum' or 'scotia_scene'.
-
-    Returns:
-        pd.DataFrame: Transactions with columns COLUMNS.
-    """
-    df_raw = pd.read_csv(io.StringIO(decode_text(raw)))
-
-    df = df_raw[["Date", "Amount", "Description"]].copy()
-    df["Date"] = pd.to_datetime(df["Date"], format="%Y-%m-%d")
-    df["Amount"] = df["Amount"].astype(float)
-
-    return standardize(df, card_type)
-
-
-def process_bmo_pdf(raw):
-    """
-    Process a BMO PDF statement into a standardized DataFrame, and check the
-    transactions add up to the statement's subtotal.
-
-    Args:
-        raw (bytes): The PDF file's contents.
-
-    Returns:
-        pd.DataFrame: Transactions with columns COLUMNS.
-    """
-    text, lines = read_pdf(raw)
+def parse(raw, filename=""):
+    text = pdf_text(raw)
+    lines = text.splitlines()
     if "Grocery Bonus" in text:
         # old format of statement
         info = extract_old_statement_info(lines)
@@ -230,75 +41,25 @@ def process_bmo_pdf(raw):
 
     subtotal_sanity_check(df, info["subtotal"])
 
-    return df
+    return make_statement(df, CARD, FORMAT, period=info["period"], matches_subtotal=True)
 
 
 # Helper Functions:
-def standardize(df, card_type):
-    """Add the Card, Category and Necessity columns and put the columns in order."""
-    df["Card"] = card_type
-    df["Category"] = pd.NA
-    df["Necessity"] = pd.NA
-    return df[COLUMNS]
-
-
-def decode_text(raw):
-    """Decode a CSV's bytes, allowing for a byte order mark and non-UTF-8 exports."""
-    try:
-        return raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return raw.decode("latin-1")
-
-
-def csv_columns(text):
-    """The column names in a CSV's first row, or an empty set if it isn't a readable CSV."""
-    try:
-        return {str(c).strip() for c in pd.read_csv(io.StringIO(text), nrows=0).columns}
-    except (ValueError, pd.errors.ParserError):
-        return set()
-
-
-def load_skip_phrases():
+def parse_period(text):
     """
-    Phrases from config/statement_rules.json that mark a credit as a payment
-    or reward redemption rather than a refund. Read on every import, so edits
-    take effect without a restart.
-    """
-    try:
-        with open(STATEMENT_RULES_PATH, "r", encoding="utf-8") as f:
-            phrases = json.load(f).get("skip_credits_containing", [])
-    except FileNotFoundError:
-        phrases = []
-    return [" ".join(p.split()).upper() for p in phrases if p.strip()]
-
-
-def is_payment_or_reward(description, skip_phrases):
-    """True if a credit's description contains one of the skip phrases, ignoring case and spacing."""
-    text = " ".join(str(description).split()).upper()
-    return any(phrase in text for phrase in skip_phrases)
-
-
-def read_pdf(raw):
-    """
-    Extract text content from a PDF for analysis.
-
-    Args:
-        raw (bytes): The PDF file's contents.
+    Read a statement period such as 'Nov. 3, 2025 - Dec. 2, 2025'.
 
     Returns:
-        tuple:
-            - text (str): Full text content of the PDF.
-            - lines (list of str): List of individual lines extracted from the text.
-
-    Raises:
-        StatementError: If the file can't be opened as a PDF.
+        tuple or None: ({'Nov': 2025, 'Dec': 2025}, first day, last day), or None if the text isn't a period.
     """
-    try:
-        with pymupdf.open(stream=raw, filetype="pdf") as doc:
-            text = "".join(page.get_text() + "\n" for page in doc)
-    except Exception as e:
-        raise StatementError(f"Couldn't open this PDF ({e}).") from e
-    return text, text.splitlines()
+    match = PERIOD.match(text)
+    if not match:
+        return None
+    month1, day1, year1, month2, day2, year2 = match.groups()
+    month1, month2 = month1[:3].capitalize(), month2[:3].capitalize()
+    start = pd.Timestamp(datetime.strptime(f"{year1} {month1} {day1}", "%Y %b %d"))
+    end = pd.Timestamp(datetime.strptime(f"{year2} {month2} {day2}", "%Y %b %d"))
+    return {month1: int(year1), month2: int(year2)}, start, end
 
 
 def extract_statement_info(lines):
@@ -312,12 +73,13 @@ def extract_statement_info(lines):
         dict: Dictionary containing:
             - 'subtotal' (float): Total spending amount.
             - 'statement_period' (dict): Mapping of month abbreviations to years, e.g. {'Dec': 2023, 'Jan': 2024}.
+            - 'period' (tuple): The statement's first and last day.
 
     Raises:
         StatementError: If any required field is missing in the statement.
     """
     subtotal = None
-    statement_period = None
+    period = None
 
     for i, line in enumerate(lines):
         stripped_line = line.strip()
@@ -326,27 +88,16 @@ def extract_statement_info(lines):
         if subtotal is None and stripped_line.startswith("Subtotal for") and i + 1 < len(lines):
             subtotal = float(lines[i + 1].strip().replace(",", "").replace("$", ""))
 
-        # Statement Period
-        elif statement_period is None and stripped_line == "Statement period" and i + 1 < len(lines):
-            statement_period_text = lines[i + 1].strip()
-            date_match = re.match(
-                r"([A-Za-z]+)\.?\s+\d{1,2},\s+(\d{4})\s*-\s*([A-Za-z]+)\.?\s+\d{1,2},\s+(\d{4})",
-                statement_period_text
-            )  # Note: Statement period format: (format: Month. Day, Year - Month. Day, Year )
-            if date_match:
-                month1, year1, month2, year2 = date_match.groups()
-                month1 = month1[:3].capitalize()
-                month2 = month2[:3].capitalize()
-                statement_period = {
-                    month1: int(year1),
-                    month2: int(year2)
-                }
+        # Statement Period (format: Month. Day, Year - Month. Day, Year)
+        elif period is None and stripped_line == "Statement period" and i + 1 < len(lines):
+            period = parse_period(lines[i + 1].strip())
 
-    require_fields(subtotal=subtotal, statement_period=statement_period)
+    require_fields(subtotal=subtotal, statement_period=period)
 
     return {
         "subtotal": subtotal,
-        "statement_period": statement_period,
+        "statement_period": period[0],
+        "period": period[1:],
     }
 
 
@@ -362,12 +113,13 @@ def extract_old_statement_info(lines):
         dict: Dictionary containing:
             - 'subtotal' (float): Total spending amount.
             - 'statement_period' (dict): Mapping of month abbreviations to years, e.g. {'Dec': 2023, 'Jan': 2024}.
+            - 'period' (tuple): The statement's first and last day.
 
     Raises:
         StatementError: If any required field is missing in the statement.
     """
     subtotal = None
-    statement_period = None
+    period = None
 
     for i, line in enumerate(lines):
         stripped_line = line.strip()
@@ -376,27 +128,16 @@ def extract_old_statement_info(lines):
         if subtotal is None and stripped_line.startswith("Purchases and other charges") and i + 1 < len(lines):
             subtotal = float(lines[i + 1].strip().replace(",", "").replace("+", "").replace("$", ""))
 
-        # Statement Period
-        elif statement_period is None and stripped_line == "PERIOD COVERED BY THIS STATEMENT" and i + 1 < len(lines):
-            statement_period_text = lines[i + 1].strip()
-            date_match = re.match(
-                r"([A-Za-z]+)\.?\s+\d{1,2},\s+(\d{4})\s*-\s*([A-Za-z]+)\.?\s+\d{1,2},\s+(\d{4})",
-                statement_period_text
-            )  # Note: Statement period format: (format: Month. Day, Year - Month. Day, Year )
-            if date_match:
-                month1, year1, month2, year2 = date_match.groups()
-                month1 = month1[:3].capitalize()
-                month2 = month2[:3].capitalize()
-                statement_period = {
-                    month1: int(year1),
-                    month2: int(year2)
-                }
+        # Statement Period (format: Month. Day, Year - Month. Day, Year)
+        elif period is None and stripped_line == "PERIOD COVERED BY THIS STATEMENT" and i + 1 < len(lines):
+            period = parse_period(lines[i + 1].strip())
 
-    require_fields(subtotal=subtotal, statement_period=statement_period)
+    require_fields(subtotal=subtotal, statement_period=period)
 
     return {
         "subtotal": subtotal,
-        "statement_period": statement_period,
+        "statement_period": period[0],
+        "period": period[1:],
     }
 
 
@@ -422,7 +163,7 @@ def extract_statement_transactions(statement_text, statement_period):
                                  (e.g., {'Dec': 2023, 'Jan': 2024}).
 
     Returns:
-        pd.DataFrame: DataFrame of parsed transactions with fields: Date, Amount, Description, Card, Category, Necessity.
+        pd.DataFrame: DataFrame of parsed transactions with fields: Date, Amount, Description.
 
     Raises:
         StatementError: If transaction sections cannot be extracted or any transaction is malformed.
@@ -571,18 +312,13 @@ def extract_statement_transactions(statement_text, statement_period):
                     "Date": trans_date,
                     "Amount": round(amount, 2),
                     "Description": description,
-                    "Card": "bmo_cashback",
-                    "Category": pd.NA,
-                    "Necessity": pd.NA
                 })
 
                 i = j + 1
             else:
                 i += 1
 
-        if not transactions:
-            return pd.DataFrame(columns=COLUMNS)
-        df = pd.DataFrame(transactions)
+        df = pd.DataFrame(transactions, columns=["Date", "Amount", "Description"])
         df["Date"] = pd.to_datetime(df["Date"], format='%Y%m%d')
         return df
 
@@ -603,7 +339,7 @@ def extract_old_statement_transactions(statement_text, statement_period):
                                  (e.g., {'Dec': 2023, 'Jan': 2024}).
 
     Returns:
-        pd.DataFrame: DataFrame of parsed transactions with fields: Date, Amount, Description, Card, Category, Necessity.
+        pd.DataFrame: DataFrame of parsed transactions with fields: Date, Amount, Description.
 
     Raises:
         StatementError: If transaction sections cannot be extracted or any transaction is malformed.
@@ -722,12 +458,9 @@ def extract_old_statement_transactions(statement_text, statement_period):
                 "Date": trans_date,
                 "Amount": round(amount, 2),
                 "Description": " ".join(desc_lines),
-                "Card": "bmo_cashback",
-                "Category": pd.NA,
-                "Necessity": pd.NA
             })
 
-        return pd.DataFrame(transactions, columns=COLUMNS)
+        return pd.DataFrame(transactions, columns=["Date", "Amount", "Description"])
 
     # Main extraction flow
     try:
@@ -769,66 +502,3 @@ def subtotal_sanity_check(df_transactions, expected_subtotal):
             f"The transactions read from this statement add up to ${transaction_total:,.2f}, "
             f"but its subtotal is ${expected_subtotal:,.2f}, so nothing from it was imported."
         )
-
-
-def describe_statement(name, card_type, df, skipped):
-    """A short plain-text summary of one parsed statement for the upload report."""
-    purchases = df.loc[df["Amount"] > 0, "Amount"].sum()
-    refunds = df[df["Amount"] < 0]
-    lines = [f"{name}: {CARD_NAMES.get(card_type, card_type)}, {len(df)} transactions, ${purchases:,.2f} in purchases."]
-    if not refunds.empty:
-        lines.append(f"  Kept {len(refunds)} refund(s), which lower your spending:")
-        lines += [
-            f"    {row.Date:%Y-%m-%d}  {row.Description}  -${-row.Amount:,.2f}"
-            for row in refunds.itertuples()
-        ]
-    if not skipped.empty:
-        lines.append(f"  Left out {len(skipped)} payment(s) and reward credit(s) totaling ${-skipped['Amount'].sum():,.2f}.")
-    return "\n".join(lines)
-
-
-# Main Function:
-def process_uploaded_statements(list_of_contents, list_of_names):
-    """
-    Parse every file from a dcc.Upload component.
-
-    Args:
-        list_of_contents (list of str): The files as data URLs.
-        list_of_names (list of str): The file names the browser sent.
-
-    Returns:
-        tuple:
-            - pd.DataFrame or None: All transactions read, or None if no file could be read.
-            - str: A plain-text report for the user, one entry per file.
-    """
-    all_transactions = []
-    report = []
-    kept_refunds = False
-
-    for content, name in zip(list_of_contents or [], list_of_names or []):
-        name = str(name or "file")[:120]  # for messages only
-        try:
-            raw = decode_upload(content)
-            file_type, card_type = detect_statement(raw, name)
-            df_transactions, skipped = process_statement(raw, file_type, card_type)
-        except StatementError as e:
-            report.append(f"{name}: skipped. {e}")
-            continue
-        except Exception as e:  # a bug, not a bad file: still report it instead of failing the whole upload
-            report.append(f"{name}: skipped. Unexpected error while reading it ({type(e).__name__}: {e}).")
-            continue
-
-        all_transactions.append(df_transactions)
-        report.append(describe_statement(name, card_type, df_transactions, skipped))
-        kept_refunds = kept_refunds or bool((df_transactions["Amount"] < 0).any())
-
-    if kept_refunds:
-        report.append(
-            "If a line kept as a refund is really a payment, add a phrase from its description "
-            "to src/config/statement_rules.json and upload the file again."
-        )
-
-    if not all_transactions:
-        return None, "\n".join(report)
-
-    return pd.concat(all_transactions, ignore_index=True), "\n".join(report)

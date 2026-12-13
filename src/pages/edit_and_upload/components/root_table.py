@@ -1,84 +1,82 @@
 from dash import dash_table
+from dash.dash_table import FormatTemplate
 
-from utils import load_categories
+from core import repo
+from core.plot_theme import FONT
 
-def category_options(df):
-    """Every category in the config, plus any others already in the data, with Uncategorized last."""
-    in_data = df["Category"].dropna().astype(str) if "Category" in df.columns else []
-    names = (set(load_categories()) | set(in_data)) - {"Uncategorized"}
-    return sorted(names) + ["Uncategorized"]
+# Shown in this order. Each row also carries its id, which isn't shown but
+# lets edits be saved to the right transaction.
+COLUMNS = ["Date", "Amount", "Description", "Card", "Category", "Necessity", "Notes"]
+
+STYLE = dict(
+    style_as_list_view=True,
+    style_table={"overflowX": "auto"},
+    style_cell={
+        "textAlign": "left",
+        "padding": "6px 10px",
+        "fontFamily": FONT,
+        "fontSize": "0.875rem",
+        "borderBottom": "1px solid #ECEAE4",
+        "minWidth": "90px",
+        "maxWidth": "320px",
+        "whiteSpace": "normal",
+        "height": "auto",
+    },
+    style_cell_conditional=[{"if": {"column_id": "Amount"}, "textAlign": "right"}],
+    style_header={
+        "backgroundColor": "#F3F1EC",
+        "color": "#1F2328",
+        "fontWeight": 600,
+        "borderBottom": "1px solid #D9D6CE",
+    },
+    style_data_conditional=[
+        {"if": {"filter_query": '{Category} = "Uncategorized"'}, "backgroundColor": "#FBF3E2"},
+    ],
+    css=[{"selector": ".dropdown", "rule": "position: static"}],
+)
+
+
+def category_options():
+    """Every category, in display order, with Uncategorized last."""
+    return repo.category_names() + [repo.UNCATEGORIZED]
+
+
+def table_rows(df):
+    """Transactions as table rows: uncategorized first, then newest first."""
+    if df is None or df.empty:
+        return []
+    uncategorized_first = (df["Category"] != repo.UNCATEGORIZED).astype(int)
+    df = df.assign(_order=uncategorized_first).sort_values("_order", kind="stable")
+    df = df.assign(Date=df["Date"].dt.strftime("%Y-%m-%d"), Notes=df["Notes"].fillna(""))
+    return df[["id", *COLUMNS]].to_dict("records")
+
 
 def load_root_table(df, editable=False):
-    if df is None or df.empty:
-        return dash_table.DataTable(
-            id="root-data-table",
-            css=[{"selector":".dropdown", "rule": "position: static"}],
-            columns=[],
-            data=[],
-            editable=editable,
-            page_size=15,
-            style_table={'overflowX': 'auto'},
-            style_cell={
-                'textAlign': 'left',
-                'padding': '5px',
-                'minWidth': '100px',
-                'maxWidth': '200px',
-                'whiteSpace': 'normal'
-            },
-            style_header={
-                'backgroundColor': 'lightgrey',
-                'fontWeight': 'bold',
-                'textAlign': 'center'
-            }
-        )
-
-    if "Category" in df.columns:
-        category_order = df["Category"].apply(lambda x: 0 if str(x).strip().lower() == "uncategorized" else 1)
-        df = df.assign(__CategoryOrder=category_order).sort_values(
-            by=["__CategoryOrder", "Date"], ascending=[True, False]
-        ).drop(columns="__CategoryOrder")
-
-    possible_categories = category_options(df)
-    columns = []
+    columns = [
+        {"name": "Date", "id": "Date", "type": "datetime"},
+        {"name": "Amount", "id": "Amount", "type": "numeric", "format": FormatTemplate.money(2)},
+        {"name": "Description", "id": "Description"},
+        {"name": "Card", "id": "Card"},
+        {"name": "Category", "id": "Category", **({"presentation": "dropdown"} if editable else {})},
+        {"name": "Needs / wants", "id": "Necessity", "editable": False},  # follows the category
+        {"name": "Notes", "id": "Notes"},
+    ]
     dropdown = {}
-
-    for col in df.columns:
-        if col == "Category" and editable:
-            columns.append({
-                "name": col,
-                "id": col,
-                "editable": True,
-                "presentation": "dropdown"
-            })
-            dropdown[col] = {"options": [{"label": cat, "value": cat} for cat in possible_categories]}
-        else:
-            columns.append({"name": col, "id": col, "editable": editable})
+    if editable:
+        dropdown["Category"] = {
+            "options": [{"label": name, "value": name} for name in category_options()],
+            "clearable": False,
+        }
 
     return dash_table.DataTable(
         id="root-data-table",
-        css=[{"selector":".dropdown", "rule": "position: static"}],
         columns=columns,
-        data=df.to_dict("records"),
+        data=table_rows(df),
         editable=editable,
-        dropdown=dropdown if editable else {},
+        dropdown=dropdown,
         page_size=15,
         filter_action="native",
         sort_action="native",
         sort_mode="multi",
-        style_table={'overflowX': 'auto'},
-        style_cell={
-            'textAlign': 'left',
-            'padding': '5px',
-            'minWidth': '100px',
-            'maxWidth': '200px',
-            'whiteSpace': 'normal'
-        },
-        style_header={
-            'backgroundColor': 'lightgrey',
-            'fontWeight': 'bold',
-            'textAlign': 'center'
-        },
-        style_data_conditional=[
-            {"if": {"filter_query": '{Category} = "Uncategorized"'}, "backgroundColor": "#ffe6e6", "color": "black"}
-        ]
+        **STYLE
     )

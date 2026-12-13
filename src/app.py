@@ -1,26 +1,33 @@
-# Import Packages
+# Run from the repository root: python src/app.py
 import dash
 from dash import html
 import dash_bootstrap_components as dbc
 
 from components import navbar, footer
+from core import db, plot_theme
 
-# Initialize the app
+# Before any page loads: create or update the database (moving an old
+# root.csv into it on the first run) and set the look of every chart.
+db.init_db()
+plot_theme.register()
+
+# Initialize the app. Colors, fonts and borders are in assets/theme.css,
+# which Dash loads automatically.
 app = dash.Dash(
     __name__,
     use_pages=True,
     external_stylesheets=[
-        dbc.themes.CERULEAN,
+        dbc.themes.BOOTSTRAP,
         dbc.icons.BOOTSTRAP,
         "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css",
     ],
     suppress_callback_exceptions=True,
-    title='Expense Tracker App'
+    title='moneyTracker'
 )
 
 # Refuse oversized requests before they are read. Each statement is also
-# capped at MAX_UPLOAD_BYTES (utils/statement_processor.py); this leaves room
-# for a few statements in one upload.
+# capped at MAX_UPLOAD_BYTES (core/importer.py); this leaves room for a few
+# statements in one upload.
 app.server.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 
 def serve_layout():
@@ -29,7 +36,7 @@ def serve_layout():
             navbar,
             dbc.Container(
                 dash.page_container,
-                class_name='my-2'
+                class_name='my-4'
             ),
             footer
         ]

@@ -4,14 +4,13 @@ from config.settings import DEMO_MODE
 
 def get_demo_banner():
     """
-    Returns a demo mode banner is in demo mode.
+    A banner saying this is the demo, in demo mode; otherwise None.
     """
     if DEMO_MODE:
         return dbc.Alert(
-            "⚠️ Demo Mode: Uploading and editing is disabled. Data is pre-filled.",
+            "This is a demo with simulated data. Uploading and editing are switched off.",
             color="info",
             dismissable=False,
-            style={"textAlign": "center", "marginBottom": "1rem"}
+            className="text-center mb-3"
         )
-    else:
-        return None
+    return None

@@ -1,77 +1,47 @@
 import dash_bootstrap_components as dbc
-from dash import html, dcc
-import pandas as pd
-from utils import read_root_csv
+from dash import html
 
-def budget_inputs():
-    df = read_root_csv()
-    year_options = []
+from components.period_filter import MANUAL, MANUAL_OPTION, period_filter
 
-    if "Date" in df.columns:
-        years = pd.to_datetime(df["Date"], errors="coerce").dt.year.dropna().unique()
-        year_options = sorted((int(y) for y in years), reverse=True)  # newest first
+def budget_inputs(dates):
+    """
+    The monthly amounts to compare. Credit card spending is your average month
+    in the chosen period, unless you enter your own numbers.
+    """
+    # With no data yet, start with typing your own numbers
+    default = "all" if dates.notna().any() else MANUAL
+    from_data = default != MANUAL
 
-    # Date filter section
-    date_filter = dbc.Row([
-        # Select Range Dropdown
-        dbc.Col([
-            html.H4("Date Filter"),
-            html.Div("Select Range", className="mb-1"),
-            dcc.Dropdown(
-                id="budget-date-method",
-                options=[
-                    {"label": "All Data", "value": "all"},
-                    {"label": "Last 12 Months", "value": "last12"},
-                    {"label": "By Year", "value": "by_year"},
-                    {"label": "Custom", "value": "custom"},
-                ],
-                value="all",
-                clearable=False,
-                className="mb-3"
-            ),
-        ], width=4),
-
-        # Year Dropdown (shown only when By Year is selected)
-        dbc.Col([
-            html.Div("Select Year", className="mb-1"),
-            dcc.Dropdown(
-                id="budget-date-year",
-                options=[{"label": str(y), "value": y} for y in (year_options or [])],
-                value=year_options[0] if year_options else None,
-                clearable=False,
-                className="mb-3"
-            ),
-        ], id="budget-date-year-container", width=2, style={"display": "none"}),  # initially hidden
-    ], className="mb-4", align="end")  # align the dropdowns vertically at bottom
-
-    # Original Needs/Wants/Savings inputs
     inputs_row = dbc.Row([
         dbc.Col([
             html.H4("Needs"),
-            html.Div("Credit Card", className="mb-1"),
-            dbc.Input(id="needs-cc", type="number", disabled=True, className="mb-2"),
+            html.Div("Credit card (average month)", className="mt-label"),
+            dbc.Input(id="needs-cc", type="number", disabled=from_data, className="mb-2"),
 
-            html.Div("Housing", className="mb-1"),
-            dbc.Input(id="needs-housing", type="number", placeholder="e.g. 1400 (rent + utilities + insurance)", className="mb-2"),
+            html.Div("Housing", className="mt-label"),
+            dbc.Input(id="needs-housing", type="number", placeholder="e.g. 1400 (rent, utilities, insurance)", className="mb-2"),
 
-            html.Div("Other", className="mb-1"),
+            html.Div("Other", className="mt-label"),
             dbc.Input(id="needs-other", type="number", className="mb-2"),
-        ], width=4),
+        ], md=4),
 
         dbc.Col([
             html.H4("Wants"),
-            html.Div("Credit Card", className="mb-1"),
-            dbc.Input(id="wants-cc", type="number", disabled=True, className="mb-2"),
+            html.Div("Credit card (average month)", className="mt-label"),
+            dbc.Input(id="wants-cc", type="number", disabled=from_data, className="mb-2"),
 
-            html.Div("Other", className="mb-1"),
+            html.Div("Other", className="mt-label"),
             dbc.Input(id="wants-other", type="number", className="mb-2"),
-        ], width=4),
+        ], md=4),
 
         dbc.Col([
             html.H4("Savings"),
-            html.Div("Monthly Savings", className="mb-1"),
+            html.Div("Saved each month", className="mt-label"),
             dbc.Input(id="savings-input", type="number", placeholder="e.g. 1000", className="mb-2"),
-        ], width=4)
-    ])
+        ], md=4)
+    ], className="g-4")
 
-    return html.Div([date_filter, inputs_row])
+    return html.Div([
+        period_filter("budget", dates, default=default, extra_options=[MANUAL_OPTION]),
+        inputs_row,
+    ])

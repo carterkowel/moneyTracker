@@ -1,44 +1,26 @@
 import dash_bootstrap_components as dbc
-from dash import html, dcc
+from dash import html
 
-def yearly_spending_section(year_options=None):
-    return dbc.Row([
-        dbc.Col([
-            html.H4("Yearly Spending"),
+from components.period_filter import MANUAL, MANUAL_OPTION, period_filter
 
-            # Dropdown to choose method
-            html.Div("Annual Average Method", className="mb-1"),
-            dcc.Dropdown(
-                id="yearly-method",
-                options=[
-                    {"label": "All Data", "value": "all"},
-                    {"label": "Last 12 Months", "value": "last12"},
-                    {"label": "By Year", "value": "by_year"},
-                    {"label": "Custom", "value": "custom"},
-                ],
-                value="custom",
-                clearable=False,
-                className="mb-3"
-            ),
+def yearly_spending_section(dates):
+    """
+    The spending to calculate with: your average month in a period, times 12,
+    or numbers you type in.
+    """
+    # With no data yet, start with typing your own numbers
+    default = "all" if dates.notna().any() else MANUAL
+    from_data = default != MANUAL
 
-            # Year selection (hidden unless method == by_year)
-            html.Div([
-                html.Div("Select Year", className="mb-1"),
-                dcc.Dropdown(
-                    id="yearly-year",
-                    options=[{"label": str(y), "value": y} for y in (year_options or [])],
-                    value=year_options[-1] if year_options else None,
-                    clearable=False,
-                    className="mb-3"
-                ),
-            ], id="yearly-year-container", style={"display": "none"}),
+    return html.Div([
+        html.H4("Yearly spending"),
+        html.P("Your average month in the period, times 12.", className="small text-secondary"),
 
-            # Groceries
-            html.Div("Groceries", className="mb-1"),
-            dbc.Input(id="yearly-groceries", type="number", disabled=True, className="mb-2"),
+        period_filter("cashback", dates, default=default, extra_options=[MANUAL_OPTION]),
 
-            # Other
-            html.Div("Other", className="mb-1"),
-            dbc.Input(id="yearly-other", type="number", disabled=True, className="mb-2"),
-        ], width=4),
-    ], className="mb-4")
+        html.Div("Groceries ($ a year)", className="mt-label"),
+        dbc.Input(id="yearly-groceries", type="number", disabled=from_data, className="mb-2"),
+
+        html.Div("Everything else ($ a year)", className="mt-label"),
+        dbc.Input(id="yearly-other", type="number", disabled=from_data, className="mb-2"),
+    ])

@@ -1,0 +1,203 @@
+/*
+ * moneyTracker's look ("quiet ledger"): warm off-white page, white panels with
+ * hairline borders, one navy accent, no gradients or heavy shadows.
+ * Dash loads every file in assets/ automatically.
+ */
+
+:root {
+  --mt-bg: #F7F6F2;
+  --mt-surface: #FFFFFF;
+  --mt-surface-muted: #F3F1EC;
+  --mt-border: #E4E2DC;
+  --mt-border-strong: #D9D6CE;
+  --mt-text: #1F2328;
+  --mt-muted: #5F6670;
+  --mt-accent: #1F3A5F;
+  --mt-accent-hover: #172C48;
+  --mt-accent-soft: #E8EDF3;
+  --mt-attention: #FBF3E2; /* rows that need a look, e.g. uncategorized */
+  --mt-radius: 6px;
+  --mt-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Bootstrap's variables, so dash-bootstrap-components follow the tokens */
+  --bs-body-bg: var(--mt-bg);
+  --bs-body-color: var(--mt-text);
+  --bs-body-font-family: var(--mt-font);
+  --bs-body-font-size: 0.9375rem;
+  --bs-secondary-color: var(--mt-muted);
+  --bs-border-color: var(--mt-border);
+  --bs-border-radius: var(--mt-radius);
+  --bs-link-color: var(--mt-accent);
+  --bs-link-color-rgb: 31, 58, 95;
+  --bs-link-hover-color: var(--mt-accent-hover);
+  --bs-link-hover-color-rgb: 23, 44, 72;
+  --bs-primary: #1F3A5F;
+  --bs-primary-rgb: 31, 58, 95;
+  --bs-focus-ring-color: rgba(31, 58, 95, 0.25);
+}
+
+body {
+  background: var(--mt-bg);
+}
+
+h1, h2, h3, h4, h5 {
+  color: var(--mt-text);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1.2rem; }
+h4 { font-size: 1.05rem; }
+
+hr {
+  border-color: var(--mt-border);
+  opacity: 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--mt-accent);
+  outline-offset: 2px;
+}
+
+/* Navigation: a white bar with a hairline, not a dark band */
+.mt-navbar {
+  border-bottom: 1px solid var(--mt-border);
+}
+.mt-navbar .navbar-brand {
+  color: var(--mt-accent);
+  font-weight: 600;
+}
+.mt-navbar .nav-link {
+  color: var(--mt-muted);
+}
+.mt-navbar .nav-link:hover,
+.mt-navbar .nav-link.active {
+  color: var(--mt-accent);
+}
+
+/* Buttons */
+.btn-primary {
+  --bs-btn-bg: var(--mt-accent);
+  --bs-btn-border-color: var(--mt-accent);
+  --bs-btn-hover-bg: var(--mt-accent-hover);
+  --bs-btn-hover-border-color: var(--mt-accent-hover);
+  --bs-btn-active-bg: var(--mt-accent-hover);
+  --bs-btn-active-border-color: var(--mt-accent-hover);
+  --bs-btn-disabled-bg: var(--mt-accent);
+  --bs-btn-disabled-border-color: var(--mt-accent);
+}
+.btn-outline-secondary {
+  --bs-btn-color: var(--mt-text);
+  --bs-btn-border-color: var(--mt-border-strong);
+  --bs-btn-hover-color: var(--mt-text);
+  --bs-btn-hover-bg: var(--mt-surface-muted);
+  --bs-btn-hover-border-color: var(--mt-border-strong);
+}
+
+/* Panels: cards, dialogs and charts sit on white with a hairline border */
+.card,
+.modal-content,
+.mt-panel,
+.dash-graph {
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  border-radius: var(--mt-radius);
+  box-shadow: none;
+}
+.dash-graph {
+  margin-bottom: 1rem;
+  overflow: hidden;
+}
+.mt-panel {
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.alert-info {
+  --bs-alert-bg: var(--mt-accent-soft);
+  --bs-alert-color: var(--mt-accent);
+  --bs-alert-border-color: #C9D4E2;
+}
+
+/* Form fields */
+.mt-label {
+  color: var(--mt-muted);
+  font-size: 0.8125rem;
+  margin-bottom: 0.25rem;
+}
+.mt-period-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-bottom: 1rem;
+}
+.mt-field {
+  min-width: 10rem;
+}
+.mt-field-wide {
+  min-width: 13rem;
+}
+/* A period filter sharing one row with other controls */
+.mt-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-bottom: 1rem;
+}
+.mt-filter-row > .mt-period-filter {
+  margin-bottom: 0;
+}
+
+/* "Up to date" tiles, one per card */
+.mt-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.mt-card-status {
+  min-width: 14rem;
+}
+
+/* Upload drop zone */
+.mt-dropzone {
+  background: var(--mt-surface);
+  border: 1px dashed var(--mt-border-strong);
+  border-radius: var(--mt-radius);
+  color: var(--mt-muted);
+  padding: 1.25rem;
+  text-align: center;
+  cursor: pointer;
+}
+.mt-dropzone:hover {
+  border-color: var(--mt-accent);
+}
+
+/* Plain-text reports (upload and import results) */
+.mt-report {
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  border-radius: var(--mt-radius);
+  font-family: var(--mt-font);
+  font-size: 0.875rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  white-space: pre-wrap;
+}
+.mt-report:empty {
+  display: none;
+}
+
+/* Tables: line numbers up so columns of amounts compare at a glance */
+.dash-spreadsheet-container td {
+  font-variant-numeric: tabular-nums;
+}
+
+.mt-footer a {
+  color: var(--mt-muted);
+}
+.mt-footer a:hover {
+  color: var(--mt-accent);
+}

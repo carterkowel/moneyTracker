@@ -2,7 +2,18 @@
 /src/data/*
 !/src/data/demo/
 !/src/data/demo/**
- 
+
+# Personal data, wherever MONEYTRACKER_DATA_DIR puts it
+*.db
+root.csv
+root.migrated-*.csv
+
+# Real statements used for local testing only; never commit them
+tests/private/
+
+# Test runner cache
+.pytest_cache/
+
 # Ignore environment variables and virtual environment
 .venv/
 .env

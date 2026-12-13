@@ -2,36 +2,36 @@ from dash import html
 import dash_bootstrap_components as dbc
 import pandas as pd
 
+from core.parsers import card_label
+from core.plot_theme import CARD_ORDER
+
+UP_TO_DATE_DAYS = 7
+
+
 def load_card_currentness(df):
-    try:
-        if df is None or df.empty:
-            return html.Div("📭 No data yet.")
+    """One small card per credit card in your data: how long since its latest transaction."""
+    if df is None or df.empty:
+        return html.P("No transactions yet. Upload a statement to get started.", className="text-secondary mb-0")
 
-        temp_df = df.copy()
-        temp_df['Date'] = pd.to_datetime(temp_df['Date'])
+    latest = df.groupby("Card")["Date"].max()
+    cards = [c for c in CARD_ORDER if c in latest.index] + sorted(c for c in latest.index if c not in CARD_ORDER)
+    today = pd.Timestamp.today().normalize()
 
-        cards = []
-        for card_name in ['bmo_cashback', 'scotia_scene', 'scotia_momentum']:
-            if card_name in temp_df['Card'].unique():
-                most_recent = temp_df[temp_df['Card'] == card_name]['Date'].max()
-                days_since = (pd.Timestamp.today() - most_recent).days
+    tiles = []
+    for card in cards:
+        days = (today - latest[card]).days
+        if days <= UP_TO_DATE_DAYS:
+            status = html.Div([html.I(className="bi bi-check-circle me-1"), "Up to date"], className="text-success")
+        else:
+            status = html.Div([html.I(className="bi bi-clock-history me-1"), f"{days} days out of date"], className="text-danger")
 
-                if days_since <= 7:
-                    message = html.H5("Up To Date!", style={"color": "green", "margin": 0})
-                else:
-                    message = html.H5(f"{days_since} days out of date", style={"color": "red", "margin": 0})
-                
-                subtitle = html.P(f"💳 {card_name.replace('_', ' ').title()}", className="card-subtitle", style={"fontWeight": "bold"})
+        tiles.append(dbc.Card(
+            dbc.CardBody([
+                html.Div(card_label(card), className="fw-semibold"),
+                status,
+                html.Div(f"Latest transaction {latest[card]:%b %d, %Y}", className="small text-secondary"),
+            ]),
+            className="mt-card-status"
+        ))
 
-                cards.append(
-                    dbc.Card(
-                        dbc.CardBody([subtitle, message]),
-                        className="m-1 p-2 shadow-sm text-center",
-                        style={"width": "18rem", "borderRadius": "10px"}
-                    )
-                )
-
-        return dbc.Row(cards, className="g-2 d-flex justify-content-center")
-
-    except Exception as e:
-        return html.Div(f"⚠️ Error generating summary: {e}", style={'color': 'red'})
+    return html.Div(tiles, className="mt-card-row")
