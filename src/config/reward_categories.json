@@ -1,0 +1,107 @@
+{
+  "_comment": [
+    "The kinds of spending credit cards reward, in the order the card comparison shows them.",
+    "A transaction's kind comes from its merchant first: the first kind with a matching merchant wins, checked in this order.",
+    "A merchant matches when its cleaned name starts with the word or phrase (so EVO matches 'EVO CAR SHARE' but not 'EVOLVE').",
+    "Otherwise the transaction's category decides ('from', ignoring case), and anything left over is 'other'.",
+    "'within' makes a kind count as part of another for every card that doesn't name it: a card's grocery rate also covers Sobeys-family stores.",
+    "Cards decide what counts from the merchant's type (its MCC), so these are close, not exact."
+  ],
+  "categories": [
+    {
+      "key": "groceries",
+      "name": "Groceries",
+      "note": "Your Groceries category",
+      "from": ["Groceries", "Grocery"]
+    },
+    {
+      "key": "sobeys",
+      "name": "Sobeys-family stores",
+      "phrase": "Sobeys-family stores",
+      "note": "Safeway, Sobeys, FreshCo, IGA, Thrifty Foods and their sister stores",
+      "within": "groceries",
+      "merchants": ["SAFEWAY", "SOBEYS", "FRESHCO", "FOODLAND", "IGA", "THRIFTY FOODS", "LONGO'S", "LONGOS",
+                    "FARM BOY", "MARCHE BONICHOIX", "BONICHOIX", "TRADITION MARKETS", "LES MARCHES TRADITION",
+                    "PETES FROOTIQUE", "COOPERATIVE IGA"]
+    },
+    {
+      "key": "dining",
+      "name": "Dining",
+      "note": "Your Restaurants category: restaurants, bars and cafes",
+      "from": ["Restaurants", "Restaurant", "Dining", "Food & drink"]
+    },
+    {
+      "key": "delivery",
+      "name": "Food delivery",
+      "note": "Uber Eats, DoorDash, SkipTheDishes",
+      "within": "dining",
+      "merchants": ["UBER EATS", "UBEREATS", "DOORDASH", "SKIP THE DISHES", "SKIPTHEDISHES", "FANTUAN"]
+    },
+    {
+      "key": "gas",
+      "name": "Gas",
+      "note": "Gas stations, found by name",
+      "merchants": ["ESSO", "SHELL", "PETRO-CANADA", "PETRO CANADA", "PETROCAN", "CHEVRON", "HUSKY", "MOBIL",
+                    "PIONEER", "ULTRAMAR", "IRVING OIL", "SUNOCO", "FAS GAS", "CO-OP GAS", "COSTCO GAS",
+                    "COSTCO GASOLINE", "SUPERSTORE GAS"]
+    },
+    {
+      "key": "transit",
+      "name": "Transit",
+      "note": "Your Transit and Rides categories: transit, rideshare, taxis, parking",
+      "from": ["Transportation", "Transit", "Rides"],
+      "merchants": ["COMPASS", "TRANSLINK", "PRESTO", "LYFT", "UBER TRIP", "UBERTRIP", "UBER CANADA UBERTRIP"]
+    },
+    {
+      "key": "carshare",
+      "name": "Car share",
+      "note": "Evo, Communauto, Zipcar. No card here says these count as transit, so they earn the base rate",
+      "merchants": ["EVO", "EVOCARSHARE", "EVO CAR SHARE", "COMMUNAUTO", "ZIPCAR", "MODO CO-OP"]
+    },
+    {
+      "key": "recurring",
+      "name": "Recurring bills",
+      "note": "Phone, internet and utilities, found by name",
+      "merchants": ["ROGERS", "TELUS", "BELL CANADA", "BELL MOBILITY", "FIDO", "KOODO", "VIRGIN PLUS",
+                    "VIRGIN MOBILE", "FREEDOM MOBILE", "SHAW", "PUBLIC MOBILE", "CHATR", "LUCKY MOBILE",
+                    "VIDEOTRON", "BC HYDRO", "FORTISBC", "HYDRO ONE", "TORONTO HYDRO", "HYDRO-QUEBEC",
+                    "ENBRIDGE"]
+    },
+    {
+      "key": "streaming",
+      "name": "Streaming",
+      "note": "Netflix, Spotify, Disney+ and the like",
+      "within": "recurring",
+      "merchants": ["NETFLIX", "SPOTIFY", "DISNEY PLUS", "DISNEYPLUS", "CRAVETV", "CRAVE TV", "BELL MEDIA CRAVE",
+                    "PRIME VIDEO", "YOUTUBE PREMIUM", "YOUTUBEPREMIUM", "APPLE TV", "PARAMOUNT+", "PARAMOUNTPLUS",
+                    "DAZN", "SIRIUSXM"]
+    },
+    {
+      "key": "drugstore",
+      "name": "Drugstores",
+      "note": "Shoppers, London Drugs, Rexall and other pharmacies",
+      "merchants": ["SHOPPERS DRUG", "SHOPPERSDRUGMART", "LONDON DRUGS", "REXALL", "PHARMASAVE", "GUARDIAN",
+                    "JEAN COUTU", "UNIPRIX", "FAMILIPRIX", "PHARMAPRIX", "IDA PHARMACY"]
+    },
+    {
+      "key": "entertainment",
+      "name": "Entertainment",
+      "note": "Your Recreation/entertainment category",
+      "from": ["Recreation/entertainment", "Recreation", "Entertainment"],
+      "merchants": ["CINEPLEX", "LANDMARK CINEMAS", "TICKETMASTER"]
+    },
+    {
+      "key": "travel",
+      "name": "Travel",
+      "note": "Your Travel category",
+      "from": ["Travel"]
+    },
+    {
+      "key": "other",
+      "name": "Everything else",
+      "phrase": "everything else",
+      "note": "Shopping, health and the rest. Costco and Walmart land here: cards don't count them as grocery stores",
+      "merchants": ["COSTCO WHOLESALE", "COSTCO", "WALMART", "WAL-MART"]
+    }
+  ]
+}

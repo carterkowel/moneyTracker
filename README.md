@@ -2,7 +2,7 @@
 
 **moneyTracker** is a multipage interactive dashboard built with [Dash](https://dash.plotly.com/) that makes tracking your expenses and analyzing spending habits effortless.  
 
-It allows you to upload your credit card statements, categorize transactions, explore spending patterns, and use financial tools like cashback calculators and budgeting helpers — all in one place.
+It allows you to upload your credit card statements, categorize transactions, explore spending patterns, and use tools like a credit card comparison and a budget check — all in one place.
 
 ---
 
@@ -10,64 +10,180 @@ It allows you to upload your credit card statements, categorize transactions, ex
 
 [Try the live demo here](https://ckowel01.pythonanywhere.com)  
 
-> The demo version includes **simulated credit card data** for you to explore all the app’s features.  
-> (Uploading your own statements is disabled in demo mode.)
+The demo runs on **made-up spending**: 18 months of it, ending today, on two cards from Demo Bank, a bank that doesn't exist. It's written the way real statements read (`SQ *JJ BEAN #7165 VANCOUVER BC`), with subscriptions, a summer trip, December shopping, refunds, and a few places you haven't been before every month.
+
+- **The copy is yours.** Each visitor gets a private copy of the data, so you can import, recategorize, add rules and change settings. Nobody else sees your changes, and the copy is deleted a day after you start. **Start over** in the banner puts it back as it was.
+- **Try an import.** Its newest statements haven't been imported yet. On the Import page, pick a card and a statement from Demo Bank, then download it as a CSV and drop it in, or send it straight to the preview. Because the demo made the data, it knows the right category for every transaction, so the preview says how many the categorizer got right.
+- **It only takes Demo Bank statements.** Each one is signed when it's made, and the demo refuses any other file, so a real statement is never read or stored.
+- Without cookies, the demo still works but can't keep changes.
 
 ---
 
 ## Features
 
-### Edit & Upload
-- Drag-and-drop or upload **PDF credit card statements** or **CSV/Excel transaction exports**.
-- Automatically extracts useful transaction data.
-- **Auto-categorizes** transactions using keyword detection.
-- Prompts the user to manually edit any transactions it cannot confidently classify.
-- Displays reminders for how recently data was updated for each credit card.
+### Overview
+The home page. One row of filters (period, cards, categories, and what to group by) applies to everything on it.
+- **The figures across the top:** what you spent in the latest complete month against your typical month, the typical month itself, how your spending splits between needs and wants, and how many transactions are waiting for review.
+- **Travel is set aside.** A trip or two a year would make every other month look cheap next to the average, so the month's figure and the typical month leave travel out, and say how much they left out. The chart still shows it. Which categories are set aside is in `src/config/habits.json`.
+- **The typical month** is the middle one of the period's complete months (the median), so one big month doesn't move it. Under it is what travel averages a month on its own.
+- **Habits:** for the latest complete month, eating out against groceries and rides against transit: what share of each pair went to the one you'd rather spend less on, against your typical share, with a small bar for each of the last 12 months. The pairs are in `src/config/habits.json`.
+- **Monthly spending:** a column for each month, stacked by category (needs at the bottom, wants on top), by need or want, or by card, with your typical month as a dashed line. Hover a month for its breakdown, or click it to list its transactions.
+- **By category:** each category's average month, its latest month, and the change between them. Only wants are colored as better or worse than usual; spending more on groceries or transit isn't a bad sign. Click a name to list its transactions.
+- **Top merchants** for the period, by how much you spent.
+- A month with no spending counts as $0 in every average. Averages leave out months that aren't complete: the current month, and the month your data stops in, unless it stops in that month's last week (a statement you haven't imported yet would otherwise look like a cheap month). Those months are drawn lighter.
+- Each category keeps its color in every chart, and cards are shown by name.
 
 ---
 
-### Analysis
-- Explore your stored spending data interactively.
-- Adjust the timeline (all data, last 12 months, custom year).
-- Filter transactions by **category**, **necessity (needs vs wants)**, or **credit card**.
-- Visualize:
-  - **Monthly spending trends** (line and bar plots).
-  - **Average monthly spending** by category.
+### Import
+- Drag-and-drop or upload your statements (see [Supported statements](#supported-statements)).
+- For each file it shows the card, the dates, how many transactions are new, and, for a PDF, whether they add up to the statement's subtotal.
+- Refunds are kept, so they reduce your spending; card payments and cashback redemptions are left out.
+- Skips transactions you've already imported (the same date, amount and card), so overlapping statements are safe to import, even when the bank prints a purchase differently from one download to the next.
+- A preview shows the category suggested for each new transaction and why, with the ones to check first. See [How categorizing works](#how-categorizing-works).
+- **Undo this import** removes everything the import added.
+- Shows how recently each card's data was updated.
 
 ---
 
-### Tools / Credit Card Cashback Calculator
-- Quickly estimate how much cashback you’d earn with various credit cards.
-- Compare against your actual spending data.
-- Helps decide whether to:
-  - Stick with your current cards,
-  - Switch to a new one, or
-  - Justify annual-fee cards.
+### Transactions
+- **To review** lists the transactions the categorizer wasn't sure about, with its suggestions as buttons. Tick "Also the other ones from …" to set a merchant's other transactions too, or "Always use it for …" to make a rule.
+- **Accept the suggested categories** confirms all its guesses at once.
+- A table of every transaction, with search, filters and sorting. Click a category or a note to change it, tick several transactions to set one category for all of them, or use **Edit details** for the date and amount.
+- Every change is saved right away, with an **Undo**. Each category you set teaches the categorizer.
+- **Export CSV** downloads all your transactions.
+- The Overview's lists link here with the search box filled in, so you can change what you found.
 
 ---
 
-### Tools / 50-30-20 Budgeting
-- Simple tool that compares your spending habits against the **50/30/20 rule**:
-  - **50% Needs**
-  - **30% Wants**
-  - **20% Savings**
-- Provides real-time feedback on whether you’re meeting the targets.
+### Tools / Card comparison
+- Ranks credit cards by what you'd keep in a year, rewards less the annual fee, on your own spending for the period you pick.
+- Sorts your spending into the kinds cards reward: groceries, dining, food delivery, gas, transit, recurring bills, drugstores and so on. Merchant names come first (Safeway is a Sobeys-family store, Costco isn't counted as groceries), then your categories.
+- Works month by month, so a cap like "3% on the first $500 a month" counts only in the months you go over it.
+- Shows what your cards earn the way you use them now, the best way to split your spending between the cards you hold, and the best pair of cards overall.
+- Type over any amount to try a what-if, and tick "First year" to count welcome offers and fee waivers. It leaves out offers you can't get, such as one only for people new to a bank whose card you hold.
+- A side-by-side table shows where each card earns, with how close you come to each cap, and the spending at which a fee card pays for itself.
+- Add a card of your own; it's kept in your browser.
+- The cards and their rates are in `src/config/card_catalog.json`, each with the page the rates came from and the date they were checked. Rates change, so check the issuer's site before applying. The kinds of spending, and which merchants and categories go in each, are in `src/config/reward_categories.json`.
+
+---
+
+### Tools / Budget (50/30/20)
+- Compares your month with the **50/30/20 rule**: 50% of your take-home pay on needs, 30% on wants, 20% saved.
+- Card spending on needs and wants comes from your data, as an average month over the period you pick. Add housing and other costs, or enter all your own numbers.
+- Savings is what's left of your pay, unless you enter it.
+- A bar for each part shows its share of your pay against its target, and a chart shows needs and wants month by month against your take-home pay.
+- What you type is remembered in your browser, not on the server.
+
+---
+
+### Settings
+- **Categories:** add, rename, merge or delete them, mark each as a need or a want, and pick its color in the charts.
+- **Rules:** "when the description has *jj bean*, set the category to *Restaurants*", optionally only on one card or for some amounts, or written as a regular expression. A new rule can also relabel the past transactions it matches, except ones you categorized yourself.
+- **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
+- **Eating-out score:** your monthly target for eating out, and last month's score from 1 to 10. See [Spending score API](#spending-score-api).
+
+---
+
+## How categorizing works
+
+Every new transaction gets a suggested category, how sure the categorizer is (0 to 100%), and the reason. In order:
+
+1. **Your rules** (Settings) always win.
+2. **Your past labels for the same merchant.** Descriptions are cleaned to a merchant name first, so `SQ *JJ BEAN #23 VANCOUVER BC` and `JJ BEAN #8` are both JJ BEAN, and a merchant's other names are put together (`COMPASS WEB` and `COMPASS CARD` are both Compass Card; see [Your data](#your-data)). Categories you set yourself outweigh the ones from the old CSV.
+3. **A small model** for merchants it hasn't seen. It learns from pieces of merchant names, so "PIZZ" or "SUSHI" carry over to a new restaurant, and it says which merchant you've labeled is most similar. It starts once you have 20 categorized transactions, and it needs scikit-learn (see [Installation](#3-install-dependencies)).
+4. **Seed keywords** in `src/config/rule_mapping.json`, matched as whole words: "pho" finds "PHO HOA 123" but not "ROGERS PHONE". They do most of the work until there's history to learn from.
+
+When it's at least 85% sure, the transaction is labeled. From 50% up to that, it's labeled and put on the **To review** list. Below 50% it's left uncategorized, with its best suggestions on the list. The 85% can be changed in Settings.
+
+**The backtest** replays your last 12 months in order. For each month it learns only from the months before, then compares its suggestions with the categories you have now. It reports, for each threshold, how many transactions would have been labeled without asking you and how many of those were right. Run it from Settings, or from `src/`:
+
+```bash
+python -m core.categorize.backtest --months 12
+```
+
+---
+
+## Spending score API
+
+A score from 1 to 10 for a small screen, such as a desk gadget, on how last month's eating out went against your target: 10 is well under, 7 is on target, 1 is far over. It counts only eating out (the Restaurants category), so a trip can't make a month look good or bad, and it scores a finished month: statements come in once or twice a month, so this month's numbers are never complete. It's last month's result, to beat this month.
+
+**How it's worked out**
+
+1. *The month* is the latest one your data covers in full: last month, once its statements are imported. As on the Overview, your data covers a month when it reaches that month's last week.
+2. *Spent* is that month's Restaurants total, refunds taken off. Say it's $463 against a $400 target.
+3. *Score* is 7, plus a point for every 10% of the target you came in under, or minus one for every 10% over, rounded and kept between 1 and 10: $463 is 15.75% over, 7 − 1.575 = 5.425, so **5, A bit over**.
+
+So 30% under the target is a 10, and 60% over is a 1.
+
+- **The target** is the one you set in Settings. Without one, it's your typical month: the middle of the 6 complete months before, counting months with nothing as $0.
+- **Labels** are at most 12 characters: Great month (9–10), Under target (8), On target (7), A bit over (5–6), Over target (3–4), Way over (1–2). Also Set target and No data.
+- **To tune it**, edit `src/config/spending_score.json`: which categories count, the score for being on target, how much of the target a point is worth, how many months the typical month uses, and the labels.
+
+**What it returns**
+
+| Field | Meaning |
+|---|---|
+| `score`, `label` | The score and its label. `score` is null without a full month of data or a target. |
+| `period` | The month scored, `YYYY-MM`. |
+| `spent`, `target` | Eating out that month, and the target, in dollars. |
+| `prev_score` | The month before, against the same target. |
+| `streak` | Months in a row at or under the target, up to the month scored. |
+| `so_far` | Eating out since the month scored, up to your newest transaction. |
+| `as_of` | The date of your newest transaction. |
+| `import_due` | True when last month's statements aren't imported yet, so the score is for the month before. |
+| `rides` | Rides (Evo, Uber and the like) in the month scored, or null without a Rides category. |
+
+**Running it**
+
+1. Add a key to `.env`, a random string of at least 16 characters. To make one: `python -c "import secrets; print(secrets.token_urlsafe(24))"`
+   ```
+   MONEYTRACKER_API_KEY=your-random-string
+   ```
+2. From the repository root: `python src/api.py`
+3. Ask for `http://<this computer's address>:8051/api/spending-score` with the key in an `X-API-Key` header:
+   ```bash
+   curl -H "X-API-Key: your-random-string" http://192.168.1.20:8051/api/spending-score
+   ```
+   ```json
+   {"score":5,"label":"A bit over","period":"2026-11","spent":463.0,"target":400.0,"prev_score":4,"streak":0,"so_far":180.0,"as_of":"2026-12-12","import_due":false,"rides":77.0}
+   ```
+   A wrong or missing key gets a 401 with `{"error":"bad key"}`. Without any data, `score` is null and the label is No data.
+
+- It's a separate small server that only serves the score, so the app itself, which has no login, stays on your computer alone. It opens your data read-only.
+- It answers on every network the computer is on (`MONEYTRACKER_API_HOST=0.0.0.0`). Set it to `127.0.0.1` to keep it to this computer, or change the port with `MONEYTRACKER_API_PORT`.
+- Requests are plain HTTP, so someone on the same network who can watch its traffic could read the key and the score. Use it on a network you trust, such as your home Wi-Fi, and don't forward the port to the internet.
+- The gadget can only get a score while this computer is on and `src/api.py` is running. Polling every 15 to 30 minutes is plenty: the score only changes when you import statements or change the target.
+- It doesn't run in demo mode.
 
 ---
 
 ## Tech Stack
 - **[Dash](https://dash.plotly.com/)** — multipage dashboard framework.
 - **[Plotly](https://plotly.com/python/)** — interactive data visualization.
+- **[Dash AG Grid](https://dash.plotly.com/dash-ag-grid)** — the transactions table.
 - **[PythonAnywhere](https://www.pythonanywhere.com/)** — python cloud hosting tool.
+- **SQLite** (built into Python) — stores your transactions.
 - **Pandas** — transaction parsing and data wrangling.
-- **PDF/CSV/Excel parsing** utilities for transaction ingestion.
+- **[PyMuPDF](https://pymupdf.readthedocs.io/)** — reads PDF statements.
+- **[scikit-learn](https://scikit-learn.org/)** (optional) — the categorizer's model.
 - **Bootstrap (via dash-bootstrap-components)** — responsive layout and styling.
 
 ---
 
 ## Installation
 
-> **Note**: Currently, moneyTracker is only compatible with **Scotiabank** and **BMO** credit card statements and CSV/Excel exports.
+Requires **Python 3.11 or 3.12**. The pinned PyMuPDF version has no Python 3.13 build.
+
+### Supported statements
+
+| Card | CSV export | PDF statement |
+|---|---|---|
+| BMO CashBack Mastercard | Yes | Yes |
+| Scotia Momentum Visa | Yes | Not yet |
+| Scotia Scene Visa | Yes | Not yet |
+
+Scotiabank's CSV export doesn't say which card it came from, so the Import page asks, and suggests the card you chose last time. A file name with `momentum` or `scene` in it (for example `scene_2025-11.csv`) answers for you.
 
 ---
 
@@ -95,17 +211,74 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 4. Run the app
+Everything installed takes about 440 MB. scikit-learn and SciPy are about 150 MB of that, and they're optional: to leave them out, delete the `scikit-learn` line from `requirements.txt` before installing. The categorizer then works from your rules, past labels and keywords, without the model.
+
+On PythonAnywhere's free plan (512 MB of disk), install with `pip install --no-cache-dir -r requirements.txt`, so pip doesn't keep a second copy of everything it downloads.
+
+### 4. Settings (optional)
+Copy `.env.example` to `.env`. The main settings:
+- `MONEYTRACKER_MODE`: `prod` (the default) uses your own data. `demo` runs on made-up data, the way the live demo does (see [Hosting the demo](#hosting-the-demo)).
+- `MONEYTRACKER_DATA_DIR`: the folder for your data. Defaults to `src/data/personal/`.
+- `MONEYTRACKER_API_KEY`, `MONEYTRACKER_API_HOST`, `MONEYTRACKER_API_PORT`: for the [spending score API](#spending-score-api).
+
+### 5. Run the app
+From the repository root:
 ```bash
-python app.py
+python src/app.py
 ```
 
-### 5. Open in browser
+### 6. Open in browser
 Once running, open your browser and go to:  
 ```
 http://127.0.0.1:8050/
 ```
 _(or use the link provided in your terminal after running the app)_
+
+The app has no login, so keep it on your own computer: don't host it with your own data.
+
+---
+
+## Hosting the demo
+
+Set `MONEYTRACKER_MODE=demo` before the app is imported (on PythonAnywhere, in the WSGI file, with `os.environ["MONEYTRACKER_MODE"] = "demo"`). In demo mode the app never opens `src/data/personal/`.
+
+- Each visitor's copy of the data is a small SQLite file (about 270 KB) in `MONEYTRACKER_SANDBOX_DIR`, which defaults to a `moneytracker-demo` folder in the system's temp folder (`/tmp` on PythonAnywhere). A visitor's cookie lasts a day, and a copy is deleted a day after it last changed. When there are more than `MONEYTRACKER_MAX_SANDBOXES` (200), the oldest go first, so the folder stays under about 60 MB.
+- Demo Bank statements are signed with a key that's made the first time and kept in that folder. If the folder is cleared, statements downloaded before then are refused. Set `MONEYTRACKER_DEMO_SECRET` to a long random string to keep them valid.
+- scikit-learn is optional here too. Without it the demo still labels transactions from past labels and keywords.
+
+---
+
+## Your data
+
+- Your transactions are stored in a SQLite database, `src/data/personal/moneytracker.db` (or in the folder `MONEYTRACKER_DATA_DIR` names). The folder is created on first run and is gitignored, so your data stays out of the repository.
+- Before every import, undo of an import, or merge of two categories, a copy of the database goes in the `backups` folder next to it. Editing makes a copy too, at most once every 10 minutes, so a burst of changes doesn't push out older copies. The newest 20 are kept. To restore one, stop the app and copy it over `moneytracker.db`.
+- **Export CSV** on the Transactions page downloads every transaction, for a spreadsheet or your own backups.
+- A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups`.
+- **Coming from the CSV version?** On its first start, the app moves your transactions from `root.csv` into the database, checks that the number of transactions and every month's total match, and renames the file to `root.migrated-<date>.csv`. Keep that file until you're happy with the result. An older version of the app only reads `root.csv`, so to go back to one, rename the file back (changes made since won't be in it).
+- **Counted twice?** An older version matched imports to your past transactions by description, so a statement whose purchases the bank printed differently from your old CSV could add them a second time. To list any copies, from `src/`:
+  ```bash
+  python -m core.duplicates
+  ```
+  It lists each copy with the transaction it repeats, and the groups it left alone because they could be real repeats (two different shops, or the same shop with different names it can't tell apart). Add `--remove` to delete the copies; a backup is made first. A category you set yourself on a copy moves to the transaction kept. When an imported statement shows more purchases than the old CSV (two plane tickets where the CSV had one), the statement's are kept. Running it again after `--remove` finds nothing more.
+- On import, a credit is left out if its description contains one of the phrases in `src/config/statement_rules.json` (card payments, cashback redemptions). Every other credit is kept as a refund. If a payment line gets through, add its wording there.
+- The categories you start with, and whether each is a need or a want, come from `src/config/necessity_mapping.json` the first time the app starts. After that, change them on the Settings page.
+- The seed keywords are in `src/config/rule_mapping.json`. Your own rules are kept in the database and changed on the Settings page.
+- **One merchant, several names.** Banks print some merchants differently from one statement to the next (`AMZN MKTP CA`, `AMAZON.CA`). The names they go by are put together, so the Overview's top merchants and the categorizer see one merchant:
+  - Chains are in `src/config/merchant_aliases.json`.
+  - Your own shops go in `merchant_aliases.json` in your data folder (`src/data/personal`), in the same form. It stays out of the repository, and its names win.
+  - Each entry is the name to show, then its other names: the description without store numbers, city and province (`COMPASS WEB` for `COMPASS WEB BURNABY BC`). Case, apostrophes, `&` and dots don't matter. A name ending in `*` matches every name that starts with it.
+  - After you change either file, the merchant names stored with your transactions are worked out again the next time the app starts.
+
+---
+
+## Running the tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The tests use made-up statements and temporary folders, so they never read or change your data.
 
 ---
 

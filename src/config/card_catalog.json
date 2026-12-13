@@ -1,0 +1,240 @@
+{
+  "_comment": [
+    "The cards the comparison ranks. Every rate was read from the issuer's own page (source_url) on last_verified.",
+    "Rates are percent back; a points card says \"earn\": \"points\", gives rates in points per $1, and its point_value_cents.",
+    "A tier's categories are keys from reward_categories.json. A cap is dollars of spending at that rate, per \"month\" or \"year\";",
+    "past it the card earns \"after\", or its base rate if \"after\" is left out. A card's id matches the card name used in",
+    "your statements' data (bmo_cashback, scotia_momentum, scotia_scene) so the comparison knows which cards you hold.",
+    "welcome.value is roughly what the offer adds over the card's usual rewards if you earn all of it; welcome.new_to_issuer",
+    "means the offer excludes anyone who already has (or recently had) one of that issuer's cards."
+  ],
+  "last_checked": "2026-12-13",
+  "cards": [
+    {
+      "id": "bmo_cashback",
+      "name": "BMO CashBack Mastercard",
+      "short": "BMO CashBack",
+      "issuer": "BMO",
+      "annual_fee": 0,
+      "summary": "3% groceries and 1% recurring bills, each on the first $500 a month; 0.5% the rest",
+      "base": 0.5,
+      "tiers": [
+        {"categories": ["groceries"], "rate": 3, "cap": 500, "per": "month"},
+        {"categories": ["recurring"], "rate": 1, "cap": 500, "per": "month"}
+      ],
+      "welcome": {
+        "text": "5% cash back on everything for the first 3 statements, on up to $2,500 of spending ($125 at most). Apply by October 31, 2027.",
+        "value": 95
+      },
+      "notes": [
+        "Groceries means grocery stores and supermarkets only; bakeries, butchers and specialty shops earn 0.5%.",
+        "The caps run per statement, which this comparison treats as per month."
+      ],
+      "source_url": "https://www.bmo.com/main/personal/credit-cards/bmo-cashback-mastercard/",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "bmo_cashback_world_elite",
+      "name": "BMO CashBack World Elite Mastercard",
+      "short": "BMO CashBack World Elite",
+      "issuer": "BMO",
+      "annual_fee": 139,
+      "first_year_fee": 0,
+      "summary": "5% groceries, 4% transit, 3% gas, 2% recurring bills, each to a monthly cap; 1% the rest",
+      "base": 1,
+      "tiers": [
+        {"categories": ["groceries"], "rate": 5, "cap": 500, "per": "month"},
+        {"categories": ["transit"], "rate": 4, "cap": 300, "per": "month"},
+        {"categories": ["gas"], "rate": 3, "cap": 300, "per": "month"},
+        {"categories": ["recurring"], "rate": 2, "cap": 500, "per": "month"}
+      ],
+      "welcome": {
+        "text": "Up to 15% cash back on your first $2,500 of spending in the first 3 months (up to $375), and the first year's fee rebated. Apply by October 31, 2027.",
+        "value": 310
+      },
+      "notes": [
+        "Needs an income of $80,000, or $150,000 for your household.",
+        "Transit means public transit, taxis and ride sharing; parking isn't listed.",
+        "The caps run per statement: $500 on groceries, $300 on transit, $300 on gas and EV charging, $500 on recurring bills."
+      ],
+      "source_url": "https://www.bmo.com/en-ca/main/personal/credit-cards/bmo-cashback-world-elite-mastercard/",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "scotia_momentum",
+      "name": "Scotia Momentum No-Fee Visa",
+      "short": "Scotia Momentum",
+      "issuer": "Scotiabank",
+      "annual_fee": 0,
+      "summary": "1% groceries, gas, transit, drugstores, food delivery and recurring bills, on $15,000 a year; 0.5% the rest",
+      "base": 0.5,
+      "tiers": [
+        {"categories": ["groceries", "delivery", "drugstore", "gas", "transit", "recurring"], "rate": 1,
+         "cap": 15000, "per": "year"}
+      ],
+      "welcome": {
+        "text": "5% cash back on everything for the first 3 months, on up to $2,000 of spending. For accounts opened by April 30, 2027.",
+        "value": 85,
+        "new_to_issuer": true
+      },
+      "notes": [
+        "Scotiabank's welcome offers exclude anyone who has had a Scotiabank personal credit card in the past 2 years."
+      ],
+      "source_url": "https://www.scotiabank.com/ca/en/personal/credit-cards/visa/momentum-no-fee-card.html",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "scotia_momentum_infinite",
+      "name": "Scotia Momentum Visa Infinite+",
+      "short": "Scotia Momentum Infinite+",
+      "issuer": "Scotiabank",
+      "annual_fee": 120,
+      "first_year_fee": 0,
+      "summary": "4% groceries and recurring bills, 2% gas, transit and food delivery, each on $25,000 a year; 1% the rest",
+      "base": 1,
+      "tiers": [
+        {"categories": ["groceries", "recurring"], "rate": 4, "cap": 25000, "per": "year"},
+        {"categories": ["gas", "transit", "delivery"], "rate": 2, "cap": 25000, "per": "year"}
+      ],
+      "welcome": {
+        "text": "10% cash back on everything for the first 3 months, on up to $2,000 of spending (up to $200), and the first year's fee waived. For accounts opened by April 30, 2027.",
+        "value": 160,
+        "new_to_issuer": true
+      },
+      "notes": [
+        "Scotiabank's welcome offers exclude anyone who has had a Scotiabank personal credit card in the past 2 years.",
+        "Drugstores earn 1% on this card."
+      ],
+      "source_url": "https://www.scotiabank.com/ca/en/personal/credit-cards/visa/momentum-infinite-card.html",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "scotia_scene",
+      "name": "Scotiabank Scene+ Visa",
+      "short": "Scotia Scene+",
+      "issuer": "Scotiabank",
+      "annual_fee": 0,
+      "earn": "points",
+      "point_value_cents": 1,
+      "summary": "2 Scene+ points per $1 at Sobeys-family stores, 1 point on the rest; a point is worth 1 cent",
+      "base": 1,
+      "tiers": [
+        {"categories": ["sobeys"], "rate": 2}
+      ],
+      "points": "Scene+ points, counted at 1 cent each: what they're worth on groceries at Sobeys-family stores, travel or Cineplex. As a statement credit they're worth about 0.67 cents (3,000 points for $20).",
+      "welcome": {
+        "text": "Up to 10,000 bonus Scene+ points (about $100): 2,500 for $500 of spending and 7,500 more for $1,500 in the first 3 months. For accounts opened by April 30, 2027.",
+        "value": 100,
+        "new_to_issuer": true
+      },
+      "notes": [
+        "Also 2 points per $1 at Home Hardware and Cineplex, which this comparison counts at 1 point.",
+        "Sobeys-family stores are Sobeys, Safeway, IGA, Foodland, FreshCo, Thrifty Foods, Les Marchés Tradition and a few more."
+      ],
+      "source_url": "https://www.scotiabank.com/ca/en/personal/credit-cards/visa/scene-card.html",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "tangerine_money_back",
+      "name": "Tangerine Money-Back Credit Card",
+      "short": "Tangerine Money-Back",
+      "issuer": "Tangerine",
+      "annual_fee": 0,
+      "summary": "2% in 3 categories you pick, 0.5% the rest",
+      "base": 0.5,
+      "choose": {
+        "count": 3,
+        "rate": 2,
+        "options": ["groceries", "dining", "gas", "transit", "recurring", "drugstore", "entertainment"]
+      },
+      "welcome": {
+        "text": "An extra 10% cash back for the first 2 months, on up to $1,000 of spending ($100). Apply by March 15, 2027.",
+        "value": 100
+      },
+      "notes": [
+        "The third category needs your cash back paid into a Tangerine savings account; paid to the card, you get two.",
+        "Its transit category is public transit, taxis, parking and tolls.",
+        "You can change categories, but after the first change there's a 90-day wait."
+      ],
+      "source_url": "https://www.tangerine.ca/en/personal/spend/credit-cards/money-back-credit-card",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "simplii_cash_back",
+      "name": "Simplii Financial Cash Back Visa",
+      "short": "Simplii Cash Back",
+      "issuer": "Simplii",
+      "annual_fee": 0,
+      "summary": "4% restaurants on $5,000 a year; 1.5% groceries, gas, drugstores and recurring bills on $15,000 a year; 0.5% the rest",
+      "base": 0.5,
+      "tiers": [
+        {"categories": ["dining"], "rate": 4, "cap": 5000, "per": "year"},
+        {"categories": ["groceries", "gas", "drugstore", "recurring"], "rate": 1.5, "cap": 15000, "per": "year"}
+      ],
+      "welcome": {
+        "text": "An extra 4% on restaurants, bars and coffee shops for your first 3 statements, on up to $1,000 ($40).",
+        "value": 40
+      },
+      "notes": [
+        "Cash back is paid once a year, on your January statement.",
+        "Food delivery isn't named; it counts as restaurants here, which may be generous.",
+        "Not offered in Quebec."
+      ],
+      "source_url": "https://www.simplii.com/en/credit-cards/cash-back-visa.html",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "amex_cobalt",
+      "name": "American Express Cobalt Card",
+      "short": "Amex Cobalt",
+      "issuer": "American Express",
+      "annual_fee": 191.88,
+      "earn": "points",
+      "point_value_cents": 1,
+      "summary": "5 points per $1 on groceries, dining and delivery (to $2,500 a month), 3 on streaming, 2 on gas and transit, 1 on the rest",
+      "base": 1,
+      "tiers": [
+        {"categories": ["groceries", "dining"], "rate": 5, "cap": 2500, "per": "month", "after": 1},
+        {"categories": ["streaming"], "rate": 3},
+        {"categories": ["gas", "transit"], "rate": 2}
+      ],
+      "points": "Membership Rewards points, counted at 1 cent each (1,000 points for a $10 statement credit). Moving them to an airline program can be worth more.",
+      "welcome": {
+        "text": "1,250 points for each month you spend $750 in your first year, up to 15,000 points (about $150).",
+        "value": 150
+      },
+      "notes": [
+        "The fee is $15.99 a month.",
+        "Amex isn't taken everywhere; Costco, for one, doesn't take it.",
+        "Bonus points need the purchase to be made in Canada."
+      ],
+      "source_url": "https://www.americanexpress.com/en-ca/credit-cards/cobalt-card/",
+      "last_verified": "2026-12-13"
+    },
+    {
+      "id": "amex_simplycash_preferred",
+      "name": "American Express SimplyCash Preferred Card",
+      "short": "Amex SimplyCash Preferred",
+      "issuer": "American Express",
+      "annual_fee": 119.88,
+      "summary": "4% groceries (on $30,000 a year) and gas, 2% the rest",
+      "base": 2,
+      "tiers": [
+        {"categories": ["groceries"], "rate": 4, "cap": 30000, "per": "year"},
+        {"categories": ["gas"], "rate": 4}
+      ],
+      "welcome": {
+        "text": "An extra 10% cash back for the first 3 months, on up to $2,000 of spending ($200). Amex's pages showed two different offers when checked, so confirm it before applying.",
+        "value": 200
+      },
+      "notes": [
+        "The fee is $9.99 a month.",
+        "Amex's page doesn't make clear whether gas shares the $30,000 grocery cap; here it doesn't.",
+        "Amex isn't taken everywhere; Costco, for one, doesn't take it.",
+        "Cash back is paid once a year, on your September statement."
+      ],
+      "source_url": "https://www.americanexpress.com/en-ca/credit-cards/simply-cash-preferred/",
+      "last_verified": "2026-12-13"
+    }
+  ]
+}

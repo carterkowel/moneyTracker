@@ -1,0 +1,20 @@
+{
+  "_comment": [
+    "Tuning for the eating-out score (src/core/score.py explains how it's worked out).",
+    "It scores the latest month your data covers in full: what you spent in `categories` against your target.",
+    "score = on_target_score + (1 - spent / target) / target_share_per_point, rounded and kept between 1 and 10.",
+    "With these numbers: on target is a 7, and each 10% of the target under or over moves it a point; 30% under is a 10, 60% over is a 1.",
+    "The target is set on the Settings page. Without one, it's the middle of the typical_months complete months before.",
+    "labels: [lowest score, label] pairs, highest first; keep each label to 12 characters so it fits a 128-pixel screen.",
+    "rides_categories: reported alongside, for the same month, without a score."
+  ],
+  "what": "Eating out",
+  "categories": ["Restaurants"],
+  "rides_categories": ["Rides"],
+  "on_target_score": 7,
+  "target_share_per_point": 0.10,
+  "typical_months": 6,
+  "labels": [[9, "Great month"], [8, "Under target"], [7, "On target"], [5, "A bit over"], [3, "Over target"], [1, "Way over"]],
+  "no_target_label": "Set target",
+  "no_data_label": "No data"
+}

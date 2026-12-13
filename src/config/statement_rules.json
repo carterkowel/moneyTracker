@@ -1,0 +1,14 @@
+{
+  "_comment": "Credits (negative amounts) whose description contains one of these phrases are payments or reward redemptions, so they are left out on import. Every other credit is kept as a refund and lowers spending. Matching ignores case and extra spaces.",
+  "skip_credits_containing": [
+    "PAYMENT RECEIVED",
+    "PAYMENT - THANK YOU",
+    "PAYMENT THANK YOU",
+    "PAYMENT FROM",
+    "SCOTIABANK TRANSIT",
+    "MB-CREDIT CARD",
+    "CASHBACK",
+    "CASH BACK",
+    "REDEMPTION"
+  ]
+}

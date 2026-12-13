@@ -25,6 +25,7 @@
     ],
     "recreation/entertainment": [
       "cineplex",
+      "liquor",
       "rec room",
       "grandview lanes",
       "exit",
@@ -79,7 +80,6 @@
       "danbo",
       "tractors",
       "cuisine",
-      "liquor",
       "door dash",
       "starbucks",
       "body energy club",
@@ -107,22 +107,30 @@
       "michaels",
       "muji"
     ],
-    "transportation": [
-      "uber",
-      "lyft",
-      "evo",
+    "transit": [
       "mobi",
       "transit",
       "up express",
       "honk",
       "parking",
+      "paybyphone",
       "uhaul",
       "compass",
       "presto",
-      "yellow cab",
-      "taxi",
       "shell",
       "esso"
+    ],
+    "rides": [
+      "uber",
+      "lyft",
+      "evo",
+      "evocarshare",
+      "evo car share",
+      "modo",
+      "zipcar",
+      "communauto",
+      "yellow cab",
+      "taxi"
     ],
     "travel": [
       "air canada",

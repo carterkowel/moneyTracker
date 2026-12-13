@@ -4,15 +4,16 @@ This file creates the 404 not found page.
 
 
 import dash
-from dash import html
+from dash import dcc, html
 
 dash.register_page(__name__, path='/404')
 
 layout = html.Div(
     [
-        html.H1('404 - Page not found!'),
+        html.H1('Page not found'),
+        html.P("There's no page at this address.", className='text-secondary'),
         html.Div(
-            html.A('Return home', href='/')
+            dcc.Link('Go to the Overview', href='/')
         )
     ]
 )

@@ -1,37 +1,34 @@
-
-from dash import html, callback, Output, Input, State
+from dash import callback, Output, Input, State
 import dash_bootstrap_components as dbc
+
+
+def _link(label, href):
+    return dbc.NavItem(dbc.NavLink(label, href=href, active="exact"))
+
 
 navbar = dbc.Navbar(
     dbc.Container(
         [
+            dbc.NavbarBrand("moneyTracker", href="/"),
             dbc.NavbarToggler(id='navbar-toggler', n_clicks=0),
             dbc.Collapse(
                 dbc.Nav(
                     [
-                        dbc.NavItem(
-                            dbc.NavLink(
-                                'Edit & Upload',
-                                href='/'
-                            )
-                        ),
-                        dbc.NavItem(
-                            dbc.NavLink(
-                                'Analysis',
-                                href='/analysis'
-                            )
-                        ),
+                        _link("Overview", "/"),
+                        _link("Transactions", "/transactions"),
+                        _link("Import", "/import"),
                         dbc.DropdownMenu(
                             label="Tools",
                             nav=True,
                             in_navbar=True,
                             children=[
-                                dbc.DropdownMenuItem("Cashback Calculator", href="/tools/cashback"),
-                                dbc.DropdownMenuItem("50/30/20 Budgeting", href="/tools/50_30_20"),
+                                dbc.DropdownMenuItem("Card comparison", href="/tools/cards"),
+                                dbc.DropdownMenuItem("Budget (50/30/20)", href="/tools/50_30_20"),
                             ],
                         ),
+                        _link("Settings", "/settings"),
                     ],
-                    className="ml-auto",
+                    className="ms-auto",
                     navbar=True
                 ),
                 id='navbar-collapse',
@@ -39,11 +36,13 @@ navbar = dbc.Navbar(
             ),
         ]
     ),
-    color='dark',
-    dark=True,
+    color='white',
+    dark=False,
+    className="mt-navbar",
 )
 
-# added callback for toggling the collapse on small screens
+
+# Opens and closes the menu on small screens
 @callback(
     Output('navbar-collapse', 'is_open'),
     Input('navbar-toggler', 'n_clicks'),

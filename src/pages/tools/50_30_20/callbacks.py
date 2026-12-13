@@ -1,125 +1,138 @@
-from dash import Input, Output, callback, html
-import plotly.express as px
+"""
+The budget page: card spending from your data, the split of your take-home
+pay against 50/30/20, the month-by-month trend, and remembering what you
+typed in this browser.
+"""
 import pandas as pd
-from datetime import datetime
-from utils.data_io import read_root_csv
+from dash import Input, Output, callback, ctx, no_update
+
+from components.chart_legend import chart_legend
+from components.period_filter import MANUAL, period_ids
+from core import repo
+from core.overview import unfinished
+from core.periods import filter_period, monthly_average, monthly_totals
+from core.plot_theme import BUDGET_COLORS, empty_figure, monthly_columns
+from .components import REMEMBERED, split_result
+
+PERIOD = period_ids("budget")
+PERIOD_INPUTS = [
+    Input(PERIOD["preset"], "value"),
+    Input(PERIOD["year"], "value"),
+    Input(PERIOD["dates"], "start_date"),
+    Input(PERIOD["dates"], "end_date"),
+]
 
 
-# Populate Monthly Average for Needs/Wants
+def _number(value):
+    return float(value) if value not in (None, "") else 0.0
+
+
+def split(income, needs, wants, savings):
+    """
+    How the month splits. Savings is what's left of your pay unless you
+    entered it. Without your pay, the parts are compared with their own total.
+
+    Returns:
+        dict: needs, wants, savings, base (what the shares are of), of_pay
+        (whether base is your pay) and savings_left; None when there's nothing to compare.
+    """
+    income = _number(income) if income not in (None, "") else None
+    needs, wants = _number(needs), _number(wants)
+    saved = None if savings in (None, "") else _number(savings)
+
+    if income:
+        left = saved is None
+        savings = income - needs - wants if left else saved
+        return {"needs": needs, "wants": wants, "savings": savings, "base": income,
+                "of_pay": True, "savings_left": left}
+    total = needs + wants + (saved or 0.0)
+    if saved is None or total <= 0:
+        return None
+    return {"needs": needs, "wants": wants, "savings": saved, "base": total,
+            "of_pay": False, "savings_left": False}
+
+
 @callback(
     Output("needs-cc", "value"),
     Output("wants-cc", "value"),
-    Input("budget-date-method", "value"),
-    Input("budget-date-year", "value"),
+    Output("needs-cc", "disabled"),
+    Output("wants-cc", "disabled"),
+    *PERIOD_INPUTS,
 )
-def populate_monthly_avg_needs_wants(method, selected_year):
-    """
-    Calculates the monthly average spending for Needs and Wants
-    depending on the selected date filter.
-    """
-    df = read_root_csv()
-    if df is None or df.empty:
-        return 0, 0
+def card_spending(preset, year, start, end):
+    """Average monthly card spending on needs and wants. Months with no spending count as $0."""
+    if preset == MANUAL:
+        # The user types their own numbers, starting from the ones shown
+        return no_update, no_update, False, False
 
-    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-    if df["Date"].isnull().all():
-        return 0, 0
+    df = repo.load_transactions()
+    if df.empty:
+        return 0, 0, True, True
 
-    # Apply the selected date filter
-    if method == "all":
-        filtered = df
-    elif method == "last12":
-        cutoff = datetime.today() - pd.DateOffset(months=12)
-        filtered = df[df["Date"] >= cutoff]
-    elif method == "by_year" and selected_year:
-        filtered = df[df["Date"].dt.year == int(selected_year)]
-    elif method == "custom":
-        return None, None
-    else:
-        filtered = df
-
-    if filtered.empty:
-        return 0, 0
-
-    # Monthly totals
-    filtered["Month"] = filtered["Date"].dt.to_period("M")
-    monthly = filtered.groupby(["Month", "Necessity"])["Amount"].sum().reset_index()
-
-    # Monthly averages
-    needs_avg = monthly[monthly["Necessity"] == "Needs"]["Amount"].mean()
-    wants_avg = monthly[monthly["Necessity"] == "Wants"]["Amount"].mean()
-
-    needs_avg = round(needs_avg, 2) if pd.notnull(needs_avg) else 0
-    wants_avg = round(wants_avg, 2) if pd.notnull(wants_avg) else 0
-
-    return needs_avg, wants_avg
+    rows, months = filter_period(df, preset, year, start, end)
+    averages = monthly_average(rows, months, by="Necessity")
+    return (round(float(averages.get("Needs", 0.0)), 2), round(float(averages.get("Wants", 0.0)), 2),
+            True, True)
 
 
-# Update Budget Pie Chart & Performance
 @callback(
-    Output("budget-pie-chart", "figure"),
-    Output("needs-performance", "children"),
-    Output("wants-performance", "children"),
-    Output("savings-performance", "children"),
+    *(Output(component_id, "value") for component_id in REMEMBERED),
+    Output("budget-saved", "data"),
+    Input("budget-saved", "data"),
+    *(Input(component_id, "value") for component_id in REMEMBERED),
+)
+def remember(saved, *values):
+    """Fill in what you typed last time; save what you type now. Kept in this browser only."""
+    if ctx.triggered_id in (None, "budget-saved"):
+        saved = saved if isinstance(saved, dict) else {}
+        return (*(saved.get(component_id) for component_id in REMEMBERED), no_update)
+    return (*(no_update for _ in REMEMBERED), dict(zip(REMEMBERED, values)))
+
+
+@callback(
+    Output("budget-result", "children"),
+    Input("budget-income", "value"),
     Input("needs-cc", "value"),
     Input("needs-housing", "value"),
     Input("needs-other", "value"),
     Input("wants-cc", "value"),
     Input("wants-other", "value"),
-    Input("savings-input", "value")
+    Input("savings-input", "value"),
 )
-def update_budget_chart(needs_cc, needs_housing, needs_other, wants_cc, wants_other, savings_val):
-    # Calculate totals
-    needs_total = sum(v or 0 for v in [needs_cc, needs_housing, needs_other])
-    wants_total = sum(v or 0 for v in [wants_cc, wants_other])
-    savings_total = savings_val or 0
-
-    total = needs_total + wants_total + savings_total
-    if total == 0:
-        return px.pie(values=[1], names=["No data"], title="No Budget Data"), "", "", ""
-
-    # Pie chart
-    fig = px.pie(
-        names=["Needs", "Wants", "Savings"],
-        values=[needs_total, wants_total, savings_total],
-        title="Budget Distribution",
-        hole=0.4
-    )
-
-    # Performance indicators (50-30-20)
-    target = {"Needs": 50, "Wants": 30, "Savings": 20}
-    actual = {
-        "Needs": (needs_total / total) * 100,
-        "Wants": (wants_total / total) * 100,
-        "Savings": (savings_total / total) * 100
-    }
-
-    def perf_text(label):
-        diff = actual[label] - target[label]
-        arrow = "⬆️" if diff > 0 else "⬇️" if diff < 0 else "➡️"
-
-        # Neutral color for Needs, red/green for Wants and Savings
-        if label == "Needs":
-            color = "black"
-        else:
-            color = "green" if (label == "Savings" and diff > 0) or (label == "Wants" and diff < 0) else "red"
-        return html.Div(f"{label}: {actual[label]:.1f}% ({arrow} {abs(diff):.1f}%)", style={"color": color})
-
-    return fig, perf_text("Needs"), perf_text("Wants"), perf_text("Savings")
+def show_split(income, needs_cc, housing, needs_other, wants_cc, wants_other, savings):
+    needs = _number(needs_cc) + _number(housing) + _number(needs_other)
+    wants = _number(wants_cc) + _number(wants_other)
+    return split_result(split(income, needs, wants, savings))
 
 
-# Toggle Year Dropdown and Enable Custom Inputs
 @callback(
-    Output("budget-date-year-container", "style"),
-    Output("needs-cc", "disabled"),
-    Output("wants-cc", "disabled"),
-    Input("budget-date-method", "value")
+    Output("budget-trend", "figure"),
+    Output("budget-legend", "children"),
+    *PERIOD_INPUTS,
+    Input("budget-income", "value"),
+    Input("needs-housing", "value"),
+    Input("needs-other", "value"),
+    Input("wants-other", "value"),
 )
-def toggle_budget_date_inputs(method):
-    # Show year dropdown only for "by_year"
-    year_style = {"display": "block"} if method == "by_year" else {"display": "none"}
-    
-    # Enable credit card inputs only for custom
-    cc_disabled = False if method == "custom" else True
+def show_trend(preset, year, start, end, income, housing, needs_other, wants_other):
+    """Needs and wants per month, stacked, against your take-home pay."""
+    if preset == MANUAL:
+        return empty_figure("The month-by-month view uses your card data. Pick a period to see it."), []
+    df = repo.load_transactions()
+    if df.empty:
+        return empty_figure("No transactions yet. Add a statement on the Import page."), []
+    rows, months = filter_period(df, preset, year, start, end)
+    if len(months) == 0:
+        return empty_figure("No transactions in this period."), []
 
-    return year_style, cc_disabled, cc_disabled
+    fixed = {"Needs": _number(housing) + _number(needs_other), "Wants": _number(wants_other)}
+    parts = []
+    for part, extra in fixed.items():
+        spent = monthly_totals(rows[rows["Necessity"] == part], months)
+        parts.append(spent.assign(Part=part, Amount=spent["Amount"] + extra))
+    totals = pd.concat(parts, ignore_index=True)
+
+    reference = ("Take-home pay", _number(income)) if _number(income) > 0 else None
+    figure = monthly_columns(totals, "Part", list(fixed), BUDGET_COLORS, reference=reference,
+                             unfinished=unfinished(months, data_end=df["Date"].max()), height=320)
+    return figure, chart_legend([(part, BUDGET_COLORS[part]) for part in fixed], reference)
