@@ -10,7 +10,7 @@ from core.parsers import card_label
 from core.repo import NECESSITIES
 
 # The palette's colors in order, then gray for anything past them
-COLOR_NAMES = ("Green", "Pink", "Blue", "Red", "Teal", "Purple", "Ochre", "Wine")
+COLOR_NAMES = ("Green", "Pink", "Blue", "Light blue", "Red", "Teal", "Purple", "Ochre", "Wine")
 COLORS = {**dict(zip(db.CATEGORY_PALETTE.values(), COLOR_NAMES, strict=True)), db.OTHER_CATEGORY_COLOR: "Gray"}
 
 
@@ -41,7 +41,7 @@ def categories_table(usage, editable):
     """One row per category, with how many transactions and rules use it."""
     rows = [
         html.Tr([
-            html.Td([swatch(row.color), row.name]),
+            html.Td([swatch(row.color), row.name], className="mt-nowrap"),
             html.Td(row.necessity),
             html.Td(f"{row.transactions:,}", className="text-end mt-amount"),
             html.Td(f"{row.rules:,}", className="text-end mt-amount"),
@@ -56,7 +56,7 @@ def categories_table(usage, editable):
             html.Th("Rules", className="text-end"), html.Th(html.Span("Edit", className="visually-hidden")),
         ])),
         html.Tbody(rows),
-    ], size="sm", className="mt-table")
+    ], size="sm", className="mt-table", responsive=True)
 
 
 def category_dialog():
@@ -112,7 +112,7 @@ def rules_table(rules_df, editable):
         html.Thead(html.Tr([html.Th("When"), html.Th("Category"), html.Th("Added"),
                             html.Th(html.Span("Delete", className="visually-hidden"))])),
         html.Tbody(rows),
-    ], size="sm", className="mt-table")
+    ], size="sm", className="mt-table", responsive=True)
 
 
 def rule_form(category_names, cards, editable):
@@ -220,41 +220,61 @@ def backtest_result(result, threshold):
 
 # ---------- Spending score ----------
 
+def _month_of(period):
+    return dt.date.fromisoformat(period + "-01")
+
+
 def score_now(result):
-    """Today's spending score, in words."""
+    """The eating-out score, in words."""
     if result["score"] is None:
-        reason = ("import some transactions" if result["as_of"] is None
-                  else "set a monthly budget, or import a full month for an average")
+        if result["as_of"] is None:
+            reason = "import some transactions"
+        elif result["period"] is None:
+            reason = "it needs a whole month of data"
+        else:
+            reason = "set a target, or import a few months so it can use your typical month"
         return html.P(f"No score yet: {reason}.", className="mb-0")
-    as_of = dt.date.fromisoformat(result["as_of"])
-    lines = [
+
+    month = _month_of(result["period"])
+    what = result["what"]
+    target = f"${result['target']:,.0f} target" + (", your typical month" if result["target_source"] == "typical"
+                                                     else "")
+    details = [f"{what} in {month:%B %Y}: ${result['spent']:,.0f}, against a {target}."]
+    if result["prev_score"] is not None:
+        before = month.replace(day=1) - dt.timedelta(days=1)
+        details.append(f"{before:%B}, against the same target: {result['prev_score']}.")
+    if result["streak"] >= 2:
+        details.append(f"{result['streak']} months in a row at or under the target.")
+    if result["rides"] is not None:
+        details.append(f"Rides in {month:%B}: ${result['rides']:,.0f}.")
+    if result["so_far"] and result["as_of"]:
+        as_of = dt.date.fromisoformat(result["as_of"])
+        details.append(f"{what} in {as_of:%B} so far: ${result['so_far']:,.0f}, up to {as_of:%b} {as_of.day}.")
+    if result["import_due"]:
+        details.append("Last month's statements aren't all in yet, so this is the month before.")
+    return html.Div([
         html.Div([html.Span(f"{result['score']}", className="mt-score-value"), html.Span(" out of 10, "),
                   html.Strong(result["label"])]),
-        html.Div(f"${result['spent']:,.0f} spent in {as_of:%B} up to {as_of:%b} {as_of.day}, against "
-                 f"${result['expected']:,.0f} expected by then from a ${result['budget']:,.0f} budget.",
-                 className="text-secondary small"),
-    ]
-    if result["stale"]:
-        lines.append(html.Div("Your newest transaction is over a week old, so the label asks for an import.",
-                              className="text-secondary small"))
-    return html.Div(lines)
+        *[html.Div(text, className="text-secondary small") for text in details],
+    ])
 
 
-def score_panel(result, budget, editable, api_key_set, demo):
-    """The budget the score measures against, today's score, and how to serve it to a device."""
-    average = result.get("average")
-    hint = (f"Leave it empty to use your average month, ${average:,.0f}." if average
-            else "Leave it empty to use your average month, once you have a full month of data.")
+def score_panel(result, target, editable, api_key_set, demo):
+    """The target the score measures against, the latest score, and how to serve it to a device."""
+    typical = result.get("typical")
+    hint = (f"Leave it empty to use your typical month, ${typical:,.0f}." if typical
+            else "Leave it empty to use your typical month, once you have a few months of data.")
     parts = [
-        html.P("A score from 1 to 10 for a small screen, such as a desk gadget: how this month's spending compares "
-               "with where your budget says it should be by now. On pace is a 7; each 5% of the month's budget "
-               "you're over pace costs a point, and each 5% under gains one.", className="text-secondary small"),
+        html.P("A score from 1 to 10 for a small screen, such as a desk gadget: how last month's eating out "
+               "compared with your target. On target is a 7; each 10% under the target gains a point, and each "
+               "10% over costs one. Travel, groceries and everything else don't count, so a trip can't skew it.",
+               className="text-secondary small"),
         html.Div([
-            dbc.Label("Monthly budget", html_for="score-budget", className="mb-0 me-2"),
+            dbc.Label("Monthly target for eating out", html_for="score-target", className="mb-0 me-2"),
             dbc.InputGroup([dbc.InputGroupText("$"),
-                            dbc.Input(id="score-budget", type="number", min=0, step=10, value=budget,
-                                      placeholder=f"{average:,.0f}" if average else "", disabled=not editable)],
-                           size="sm", className="mt-field"),
+                            dbc.Input(id="score-target", type="number", min=0, step=10, value=target,
+                                      placeholder=f"{typical:,.0f}" if typical else "", disabled=not editable)],
+                           size="sm", className="mt-field", style={"width": "9rem"}),
             dbc.Button("Save", id="score-save", color="primary", outline=True, size="sm", disabled=not editable),
         ], className="d-flex flex-wrap align-items-center gap-2 mb-1"),
         html.P(hint, className="text-secondary small"),

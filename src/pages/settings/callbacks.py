@@ -16,7 +16,7 @@ from core import categorize, repo
 from core.categorize import backtest
 from core.parsers import CARD_NAMES, card_label
 from core.parsers.common import DEMO_CARDS
-from core.score import BUDGET_SETTING
+from core.score import TARGET_SETTING
 from .components import (
     backtest_result, categories_table, categorizer_status, color_options, next_color, rules_table, score_now,
 )
@@ -352,14 +352,14 @@ def show_backtest(n_clicks):
     Output("score-message", "children"),
     Output("score-now", "children"),
     Input("score-save", "n_clicks"),
-    State("score-budget", "value"),
+    State("score-target", "value"),
     prevent_initial_call=True,
 )
-def save_budget(n_clicks, budget):
+def save_target(n_clicks, target):
     if not repo.writable() or not n_clicks:
         raise PreventUpdate
-    if budget not in (None, "") and (not isinstance(budget, (int, float)) or budget < 0):
-        return message("The budget has to be a positive amount, or empty.", ok=False), no_update
-    repo.set_setting(BUDGET_SETTING, float(budget) if budget else None)
-    text = f"Budget set to ${budget:,.0f} a month." if budget else "Using your average month as the budget."
+    if target not in (None, "") and (not isinstance(target, (int, float)) or target < 0):
+        return message("The target has to be a positive amount, or empty.", ok=False), no_update
+    repo.set_setting(TARGET_SETTING, float(target) if target else None)
+    text = f"Target set to ${target:,.0f} a month." if target else "Using your typical month as the target."
     return message(text), score_now(repo.spending_score())

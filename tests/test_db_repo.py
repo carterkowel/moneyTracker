@@ -189,6 +189,20 @@ def test_import_adds_new_transactions_and_skips_ones_already_there(data_dir):
     assert (result["added"], result["duplicates"]) == (0, 4)
 
 
+def test_a_purchase_printed_another_way_is_still_a_duplicate(data_dir):
+    repo.import_transactions(FILES, transactions([
+        ("2025-11-15", 20.0, "COMPASS CARD", "bmo_cashback"),
+        ("2025-11-15", 4.5, "JJ BEAN", "bmo_cashback"),
+    ]))
+    result = repo.import_transactions(FILES, transactions([
+        ("2025-11-15", 20.0, "COMPASS WEB BURNABY BC", "bmo_cashback"),  # the same purchase, another export
+        ("2025-11-15", 4.5, "SQ *JJ BEAN #23 VANCOUVER BC", "bmo_cashback"),
+        ("2025-11-15", 4.5, "SQ *JJ BEAN #23 VANCOUVER BC", "bmo_cashback"),  # a second coffee that day
+        ("2025-11-15", 20.0, "COMPASS WEB BURNABY BC", "scotia_scene"),  # another card
+    ]))
+    assert (result["added"], result["duplicates"]) == (2, 2)
+
+
 def test_files_imported_together_are_checked_against_each_other(data_dir):
     files = [dict(FILES[0], name="a.csv"), dict(FILES[0], name="b.csv")]
     batch = pd.concat([
@@ -406,12 +420,12 @@ def test_bad_rules_are_refused(data_dir, kwargs, message):
 
 def test_rules_are_stored_newest_first(data_dir):
     first = repo.add_rule("jj bean", "restaurants")
-    second = repo.add_rule(r"^UBER\b", "Transportation", is_regex=True, card="scotia_scene", min_amount="5",
+    second = repo.add_rule(r"^UBER\b", "Rides", is_regex=True, card="scotia_scene", min_amount="5",
                            max_amount=40.5)
     df = repo.rules()
     assert df["id"].tolist() == [second, first]
     assert df.iloc[0][["pattern", "is_regex", "category", "card", "min_cents", "max_cents"]].tolist() == [
-        r"^UBER\b", True, "Transportation", "scotia_scene", 500, 4050]
+        r"^UBER\b", True, "Rides", "scotia_scene", 500, 4050]
     assert df.iloc[1]["category"] == "Restaurants", "spelled as the category is"
     repo.delete_rule(second)
     assert repo.rules()["id"].tolist() == [first]

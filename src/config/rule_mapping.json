@@ -107,10 +107,7 @@
       "michaels",
       "muji"
     ],
-    "transportation": [
-      "uber",
-      "lyft",
-      "evo",
+    "transit": [
       "mobi",
       "transit",
       "up express",
@@ -119,10 +116,20 @@
       "uhaul",
       "compass",
       "presto",
-      "yellow cab",
-      "taxi",
       "shell",
       "esso"
+    ],
+    "rides": [
+      "uber",
+      "lyft",
+      "evo",
+      "evocarshare",
+      "evo car share",
+      "modo",
+      "zipcar",
+      "communauto",
+      "yellow cab",
+      "taxi"
     ],
     "travel": [
       "air canada",

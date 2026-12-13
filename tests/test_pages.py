@@ -775,19 +775,36 @@ def test_overview(client, data_dir):
     assert out["ov-chart-note"]["children"] == (
         "Click a month to list its transactions. The lighter column is a month your data doesn't cover "
         "in full yet: it runs to Dec 15, 2025.")
-    [average] = out["ov-chart"]["figure"]["layout"]["shapes"]
-    assert average["y0"] == pytest.approx(2305 / 11), "January to November, $0 months counted too"
-    assert texts(out["ov-legend"]["children"]) == ["Groceries", "Travel", "Uncategorized", "Average $210"]
-    assert [trace["name"] for trace in out["ov-chart"]["figure"]["data"][3:]] == ["Total", "Average"], "in the hover list"
+    # The line is the typical month: the middle one of January to November, without the July trip
+    [typical] = out["ov-chart"]["figure"]["layout"]["shapes"]
+    assert typical["y0"] == pytest.approx(100)
+    assert texts(out["ov-legend"]["children"]) == ["Groceries", "Travel", "Uncategorized", "Typical month $100"]
+    assert [trace["name"] for trace in out["ov-chart"]["figure"]["data"][3:]] == ["Total", "Typical month"], \
+        "in the hover list"
 
     tiles = [texts(tile) for tile in out["ov-tiles"]["children"]]
     assert tiles == [
-        ["Spent in November 2025", "$100", "52% below your monthly average"],
-        ["Monthly average", "$210", "Jan 2025 – Nov 2025, 11 months"],
+        ["Spent in November 2025", "$100", "About the same as your typical month"],
+        ["Typical month", "$100", "The middle month of Jan 2025 – Nov 2025, 11 months",
+         "Without travel, which averages $109 a month"],
         ["Needs and wants", "50% · 50%", "Needs $1,200 · Wants $1,200", "Plus $5 not sorted yet"],
         ["To review", "1", "Review them"],
     ]
     assert '"href": "/transactions?view=review"' in text_of(out["ov-tiles"])
+
+    # Habits: groceries against eating out. Transit and rides have nothing in them, so they aren't shown.
+    assert out["ov-habits"]["hidden"] is False
+    habits = texts(out["ov-habits"]["children"])
+    assert habits[:5] == ["Habits", "November 2025, against your typical month", "Food", "0% eating out", "typical 0%"]
+    assert "Getting around" not in habits
+
+    # July, with the trip: the tile compares the rest, and says what it left out
+    july = overview(client, preset="custom", start="2025-01-01", end="2025-07-31")
+    assert texts(july["ov-tiles"]["children"][0]) == [
+        "Spent in July 2025", "$100", "About the same as your typical month", "Not counting $1,200 of travel"]
+    # Travel picked on its own is compared as it is
+    travel = overview(client, category="Travel")
+    assert texts(travel["ov-tiles"]["children"][1])[:2] == ["Typical month", "$0"]
 
     assert texts(out["ov-groups"]["children"]) == [
         "By category", "Category", "Avg / month", "Nov 2025", "vs average",

@@ -38,6 +38,7 @@ def layout(**kwargs):
         ], className="mt-filter-row"),
 
         html.Section(id="ov-tiles", className="mt-tiles", **{"aria-label": "Summary"}),
+        html.Section(id="ov-habits", className="mt-panel mt-habits", hidden=True),
 
         html.Section([
             html.Div([

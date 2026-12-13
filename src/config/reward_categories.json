@@ -48,8 +48,8 @@
     {
       "key": "transit",
       "name": "Transit",
-      "note": "Your Transportation category: transit, rideshare, taxis, parking",
-      "from": ["Transportation", "Transit"],
+      "note": "Your Transit and Rides categories: transit, rideshare, taxis, parking",
+      "from": ["Transportation", "Transit", "Rides"],
       "merchants": ["COMPASS", "TRANSLINK", "PRESTO", "LYFT", "UBER TRIP", "UBERTRIP", "UBER CANADA UBERTRIP"]
     },
     {

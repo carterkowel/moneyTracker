@@ -28,7 +28,8 @@ KEEP_BACKUPS = 20
 CATEGORY_PALETTE = {
     "Groceries": "#5A8F29",
     "Wellbeing/Health Care": "#D17A9B",
-    "Transportation": "#3A6EA5",
+    "Transit": "#3A6EA5",
+    "Rides": "#6CA0DC",
     "Restaurants": "#C8553D",
     "Travel": "#14998A",
     "Recreation/entertainment": "#7B4F9D",

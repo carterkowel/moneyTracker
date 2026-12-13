@@ -6,7 +6,7 @@ import dash_bootstrap_components as dbc
 
 from core import categorize, repo
 from config import settings
-from core.score import BUDGET_SETTING
+from core.score import TARGET_SETTING
 from .components import (
     backtest_result, categories_table, categorizer_status, category_dialog, rule_form, rules_table,
     score_panel, threshold_control,
@@ -72,8 +72,8 @@ def layout(**kwargs):
         ], className="mt-panel"),
 
         html.Section([
-            html.H2("Spending score"),
-            score_panel(repo.spending_score(), repo.get_setting(BUDGET_SETTING), editable,
+            html.H2("Eating-out score"),
+            score_panel(repo.spending_score(), repo.get_setting(TARGET_SETTING), editable,
                         len(os.getenv("MONEYTRACKER_API_KEY", "")) >= 16, settings.DEMO_MODE),
         ], className="mt-panel"),
 

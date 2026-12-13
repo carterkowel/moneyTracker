@@ -23,9 +23,12 @@ The demo runs on **made-up spending**: 18 months of it, ending today, on two car
 
 ### Overview
 The home page. One row of filters (period, cards, categories, and what to group by) applies to everything on it.
-- **The figures across the top:** what you spent in the latest complete month against your monthly average, the average itself, how your spending splits between needs and wants, and how many transactions are waiting for review.
-- **Monthly spending:** a column for each month, stacked by category (needs at the bottom, wants on top), by need or want, or by card, with your average as a dashed line. Hover a month for its breakdown, or click it to list its transactions.
-- **By category:** each category's average month, its latest month, and the change between them. Click a name to list its transactions.
+- **The figures across the top:** what you spent in the latest complete month against your typical month, the typical month itself, how your spending splits between needs and wants, and how many transactions are waiting for review.
+- **Travel is set aside.** A trip or two a year would make every other month look cheap next to the average, so the month's figure and the typical month leave travel out, and say how much they left out. The chart still shows it. Which categories are set aside is in `src/config/habits.json`.
+- **The typical month** is the middle one of the period's complete months (the median), so one big month doesn't move it. Under it is what travel averages a month on its own.
+- **Habits:** for the latest complete month, eating out against groceries and rides against transit: what share of each pair went to the one you'd rather spend less on, against your typical share, with a small bar for each of the last 12 months. The pairs are in `src/config/habits.json`.
+- **Monthly spending:** a column for each month, stacked by category (needs at the bottom, wants on top), by need or want, or by card, with your typical month as a dashed line. Hover a month for its breakdown, or click it to list its transactions.
+- **By category:** each category's average month, its latest month, and the change between them. Only wants are colored as better or worse than usual; spending more on groceries or transit isn't a bad sign. Click a name to list its transactions.
 - **Top merchants** for the period, by how much you spent.
 - A month with no spending counts as $0 in every average. Averages leave out months that aren't complete: the current month, and the month your data stops in, unless it stops in that month's last week (a statement you haven't imported yet would otherwise look like a cheap month). Those months are drawn lighter.
 - Each category keeps its color in every chart, and cards are shown by name.
@@ -36,7 +39,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - Drag-and-drop or upload your statements (see [Supported statements](#supported-statements)).
 - For each file it shows the card, the dates, how many transactions are new, and, for a PDF, whether they add up to the statement's subtotal.
 - Refunds are kept, so they reduce your spending; card payments and cashback redemptions are left out.
-- Skips transactions you've already imported, so overlapping statements are safe to import.
+- Skips transactions you've already imported (the same date, amount and card), so overlapping statements are safe to import, even when the bank prints a purchase differently from one download to the next.
 - A preview shows the category suggested for each new transaction and why, with the ones to check first. See [How categorizing works](#how-categorizing-works).
 - **Undo this import** removes everything the import added.
 - Shows how recently each card's data was updated.
@@ -78,7 +81,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **Categories:** add, rename, merge or delete them, mark each as a need or a want, and pick its color in the charts.
 - **Rules:** "when the description has *jj bean*, set the category to *Restaurants*", optionally only on one card or for some amounts, or written as a regular expression. A new rule can also relabel the past transactions it matches, except ones you categorized yourself.
 - **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
-- **Spending score:** your monthly budget, and this month's score from 1 to 10. See [Spending score API](#spending-score-api).
+- **Eating-out score:** your monthly target for eating out, and last month's score from 1 to 10. See [Spending score API](#spending-score-api).
 
 ---
 
@@ -103,20 +106,33 @@ python -m core.categorize.backtest --months 12
 
 ## Spending score API
 
-A score from 1 to 10 for a small screen, such as a desk gadget: 10 is well under budget, 7 is on pace, 1 is far over. It compares what you've spent this month with where your budget says you should be by now.
+A score from 1 to 10 for a small screen, such as a desk gadget, on how last month's eating out went against your target: 10 is well under, 7 is on target, 1 is far over. It counts only eating out (the Restaurants category), so a trip can't make a month look good or bad, and it scores a finished month: statements come in once or twice a month, so this month's numbers are never complete. It's last month's result, to beat this month.
 
 **How it's worked out**
 
-1. *Expected so far* is the budget times the share of the month gone by. On December 17, with a $1,500 budget, that's $1,500 × 17/31 = $822.58.
-2. *Gap* is how far ahead of that you are, as a share of the whole budget: ($812.40 − $822.58) / $1,500 = −0.7%.
-3. *Score* is 7 minus one point for every 5% of the budget you're ahead of pace, rounded and kept between 1 and 10: 7 + 0.14 rounds to **7, On track**.
+1. *The month* is the latest one your data covers in full: last month, once its statements are imported. As on the Overview, your data covers a month when it reaches that month's last week.
+2. *Spent* is that month's Restaurants total, refunds taken off. Say it's $463 against a $400 target.
+3. *Score* is 7, plus a point for every 10% of the target you came in under, or minus one for every 10% over, rounded and kept between 1 and 10: $463 is 15.75% over, 7 − 1.575 = 5.425, so **5, A bit over**.
 
-So 15% of the budget under pace is a 10, and 30% over is a 1. Comparing the gap with the whole budget, not with what's expected so far, keeps the first days of a month steady: a $200 grocery run on the 2nd doesn't read as "double the pace".
+So 30% under the target is a 10, and 60% over is a 1.
 
-- **The budget** is the one you set in Settings. Without one, it's your average month over the 12 complete months before this one, counting months with no spending as $0.
-- **"This month"** is the month of your newest transaction, so the score doesn't drop to "nothing spent" while a statement is waiting to be imported. When that transaction is more than 7 days old, the label says **Import due** and `stale` is true.
-- **Labels** are at most 12 characters: Well under (9–10), On track (7–8), A bit over (5–6), Over budget (3–4), Way over (1–2). Also Import due, Set budget and No data.
-- **To tune it**, edit `src/config/spending_score.json`: the score for being on pace, how much of the budget a point is worth, how many months the average uses, when the data counts as old, and the labels.
+- **The target** is the one you set in Settings. Without one, it's your typical month: the middle of the 6 complete months before, counting months with nothing as $0.
+- **Labels** are at most 12 characters: Great month (9–10), Under target (8), On target (7), A bit over (5–6), Over target (3–4), Way over (1–2). Also Set target and No data.
+- **To tune it**, edit `src/config/spending_score.json`: which categories count, the score for being on target, how much of the target a point is worth, how many months the typical month uses, and the labels.
+
+**What it returns**
+
+| Field | Meaning |
+|---|---|
+| `score`, `label` | The score and its label. `score` is null without a full month of data or a target. |
+| `period` | The month scored, `YYYY-MM`. |
+| `spent`, `target` | Eating out that month, and the target, in dollars. |
+| `prev_score` | The month before, against the same target. |
+| `streak` | Months in a row at or under the target, up to the month scored. |
+| `so_far` | Eating out since the month scored, up to your newest transaction. |
+| `as_of` | The date of your newest transaction. |
+| `import_due` | True when last month's statements aren't imported yet, so the score is for the month before. |
+| `rides` | Rides (Evo, Uber and the like) in the month scored, or null without a Rides category. |
 
 **Running it**
 
@@ -130,14 +146,14 @@ So 15% of the budget under pace is a 10, and 30% over is a 1. Comparing the gap 
    curl -H "X-API-Key: your-random-string" http://192.168.1.20:8051/api/spending-score
    ```
    ```json
-   {"score":7,"label":"On track","spent":812.4,"budget":1500.0,"expected":822.58,"period":"2026-12","as_of":"2026-12-17","stale":false}
+   {"score":5,"label":"A bit over","period":"2026-11","spent":463.0,"target":400.0,"prev_score":4,"streak":0,"so_far":180.0,"as_of":"2026-12-12","import_due":false,"rides":77.0}
    ```
    A wrong or missing key gets a 401 with `{"error":"bad key"}`. Without any data, `score` is null and the label is No data.
 
 - It's a separate small server that only serves the score, so the app itself, which has no login, stays on your computer alone. It opens your data read-only.
 - It answers on every network the computer is on (`MONEYTRACKER_API_HOST=0.0.0.0`). Set it to `127.0.0.1` to keep it to this computer, or change the port with `MONEYTRACKER_API_PORT`.
 - Requests are plain HTTP, so someone on the same network who can watch its traffic could read the key and the score. Use it on a network you trust, such as your home Wi-Fi, and don't forward the port to the internet.
-- The gadget can only get a score while this computer is on and `src/api.py` is running. Polling every 15 to 30 minutes is plenty: the score only changes when your data or budget does.
+- The gadget can only get a score while this computer is on and `src/api.py` is running. Polling every 15 to 30 minutes is plenty: the score only changes when you import statements or change the target.
 - It doesn't run in demo mode.
 
 ---
@@ -150,7 +166,6 @@ So 15% of the budget under pace is a 10, and 30% over is a 1. Comparing the gap 
 - **SQLite** (built into Python) — stores your transactions.
 - **Pandas** — transaction parsing and data wrangling.
 - **[PyMuPDF](https://pymupdf.readthedocs.io/)** — reads PDF statements.
-- **[RapidFuzz](https://github.com/rapidfuzz/RapidFuzz)** — spots transactions you've already imported.
 - **[scikit-learn](https://scikit-learn.org/)** (optional) — the categorizer's model.
 - **Bootstrap (via dash-bootstrap-components)** — responsive layout and styling.
 
@@ -240,6 +255,11 @@ Set `MONEYTRACKER_MODE=demo` before the app is imported (on PythonAnywhere, in t
 - **Export CSV** on the Transactions page downloads every transaction, for a spreadsheet or your own backups.
 - A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups`.
 - **Coming from the CSV version?** On its first start, the app moves your transactions from `root.csv` into the database, checks that the number of transactions and every month's total match, and renames the file to `root.migrated-<date>.csv`. Keep that file until you're happy with the result. An older version of the app only reads `root.csv`, so to go back to one, rename the file back (changes made since won't be in it).
+- **Counted twice?** An older version matched imports to your past transactions by description, so a statement whose purchases the bank printed differently from your old CSV could add them a second time. To list any copies, from `src/`:
+  ```bash
+  python -m core.duplicates
+  ```
+  It lists each copy with the transaction it repeats, and the groups it left alone because they could be real repeats (two different shops, or the same shop with different names it can't tell apart). Add `--remove` to delete the copies; a backup is made first. A category you set yourself on a copy moves to the transaction kept. When an imported statement shows more purchases than the old CSV (two plane tickets where the CSV had one), the statement's are kept. Running it again after `--remove` finds nothing more.
 - On import, a credit is left out if its description contains one of the phrases in `src/config/statement_rules.json` (card payments, cashback redemptions). Every other credit is kept as a refund. If a payment line gets through, add its wording there.
 - The categories you start with, and whether each is a need or a want, come from `src/config/necessity_mapping.json` the first time the app starts. After that, change them on the Settings page.
 - The seed keywords are in `src/config/rule_mapping.json`. Your own rules are kept in the database and changed on the Settings page.

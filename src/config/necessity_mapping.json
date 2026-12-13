@@ -1,11 +1,12 @@
 {
     "Needs": [
       "Groceries",
-      "Transportation",
+      "Transit",
       "Wellbeing/Health Care"
     ],
     "Wants": [
       "Restaurants",
+      "Rides",
       "Shopping",
       "Travel",
       "Miscellaneous",

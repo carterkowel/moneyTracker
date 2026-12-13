@@ -51,12 +51,12 @@ def seeds(data_dir):
     ("PUROLATOR DELIVERY", None),      # "deli"
     # A whole word is
     ("PHO HOA 123 VANCOUVER BC", "Restaurants"),
-    ("ESSO 1234 VANCOUVER BC", "Transportation"),
+    ("ESSO 1234 VANCOUVER BC", "Transit"),
     ("GAP #123 VANCOUVER BC", "Shopping"),
     # The longest keyword wins
     ("UBER* EATS", "Restaurants"),     # "uber eats" over "uber"
-    ("UBER* TRIP", "Transportation"),
-    ("PARKING TICKET", "Transportation"),  # "parking" over "ticket"
+    ("UBER* TRIP", "Rides"),
+    ("PARKING TICKET", "Transit"),  # "parking" over "ticket"
     # A phrase matches run together or hyphenated too
     ("SAVEONFOODS #2231", "Groceries"),
     ("Save-On-Foods", "Groceries"),

@@ -5,18 +5,17 @@ these functions instead of writing SQL.
 Amounts are stored in cents and returned in dollars. An uncategorized
 transaction has no category in the database and reads back as "Uncategorized".
 """
+import collections
 import datetime as dt
 import re
 import uuid
 
 import pandas as pd
-from rapidfuzz import fuzz
 
 from core import db, merchant
 
 UNCATEGORIZED = "Uncategorized"
 UNKNOWN_NECESSITY = "Unknown"
-DUPLICATE_SIMILARITY = 90  # rapidfuzz partial_ratio (0-100) at which two descriptions are the same purchase
 NECESSITIES = ("Needs", "Wants")
 SOURCES = ("rule", "seed", "memory", "model", "manual", "legacy")
 GUESSED = ("seed", "memory", "model")  # sources that can be unsure, and so need review below the threshold
@@ -239,33 +238,41 @@ def _new_transactions(transactions):
 
 def _duplicates(conn, tx):
     """
-    Which of the new transactions `tx` are already in the database. Files are
-    checked in order, each against the database and the files before it, but
-    identical transactions within one file are all kept (two coffees on the
-    same day, say).
+    Which of the new transactions `tx` are already in the database.
+
+    A transaction is already there when one with the same date, amount and
+    card is. Descriptions aren't compared, because a bank can print the same
+    purchase differently from one export to the next ("COMPASS CARD" in one,
+    "COMPASS WEB BURNABY BC" in another). It goes by count, so two coffees at
+    the same price on the same day, with one already there, add one.
+
+    Files are checked in order, each against the database and the files
+    before it.
 
     Returns:
         pd.Series: True for a duplicate, indexed like tx.
     """
-    seen = {}  # (date, cents, card) -> descriptions already there
+    have = collections.Counter()  # (date, cents, card) -> transactions already there
     if len(tx):
-        for row in conn.execute(
-            "SELECT date, amount_cents, card, description_raw FROM transactions WHERE date BETWEEN ? AND ?",
+        for date, cents, card, count in conn.execute(
+            "SELECT date, amount_cents, card, COUNT(*) FROM transactions WHERE date BETWEEN ? AND ? "
+            "GROUP BY date, amount_cents, card",
             (tx["date"].min(), tx["date"].max()),
         ):
-            seen.setdefault((row[0], row[1], row[2]), []).append(row[3])
+            have[(date, cents, card)] = count
 
     duplicate = pd.Series(False, index=tx.index)
     for _, rows in tx.groupby("file", sort=True):
-        added = []
+        unmatched = have.copy()  # each file is matched against everything before it, separately
+        added = collections.Counter()
         for index, row in rows.iterrows():
             key = (row["date"], row["cents"], row["card"])
-            if any(fuzz.partial_ratio(row["description"], other) >= DUPLICATE_SIMILARITY for other in seen.get(key, [])):
+            if unmatched[key] > 0:
+                unmatched[key] -= 1
                 duplicate[index] = True
             else:
-                added.append((key, row["description"]))
-        for key, description in added:  # later files are checked against this one too
-            seen.setdefault(key, []).append(description)
+                added[key] += 1
+        have.update(added)
     return duplicate
 
 

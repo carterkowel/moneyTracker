@@ -9,12 +9,13 @@ from dash.exceptions import PreventUpdate
 from components.chart_legend import chart_legend
 from components.period_filter import period_ids
 from core import categorize, fmt, merchant, repo
+from core.overview import NEEDS, WANTS, habits, headline, load_habits, merchant_names, narrow, stack_order
 from core.overview import group_table as group_rows
-from core.overview import headline, merchant_names, narrow, stack_order, top_merchants, unfinished
+from core.overview import top_merchants, unfinished
 from core.parsers import card_label
 from core.periods import filter_period, monthly_totals
 from core.plot_theme import empty_figure, monthly_columns, series_colors
-from .components import detail_body, group_table, headline_tiles, merchants_table, series_name
+from .components import detail_body, group_table, habits_panel, headline_tiles, merchants_table, series_name
 
 PERIOD = period_ids("overview")
 FILTERS = [
@@ -28,10 +29,14 @@ FILTERS = [
 
 
 def selection(preset, year, start, end, card, category):
-    """The transactions the filters pick, every month in the period, and the date your data runs to."""
+    """
+    The transactions the filters pick, every month in the period, the date
+    your data runs to, and the period's transactions on the cards picked in
+    every category (for the habits, which pair categories).
+    """
     df = repo.load_transactions()
     rows, months = filter_period(df, preset, year, start, end)
-    return narrow(rows, card, category), months, df["Date"].max()
+    return narrow(rows, card, category), months, df["Date"].max(), narrow(rows, card)
 
 
 def chart_note(open_months, data_end):
@@ -52,9 +57,20 @@ def short_span(months):
     return first if first == last else f"{first} – {last}"
 
 
+def unjudged(group, categories):
+    """Series whose changes aren't colored good or bad: needs, since more on transit or groceries isn't a bad sign."""
+    if group == "Category":
+        return set(categories.loc[categories["necessity"] != WANTS, "name"]) | {repo.UNCATEGORIZED}
+    if group == "Necessity":
+        return {NEEDS, repo.UNKNOWN_NECESSITY}
+    return set()
+
+
 @callback(
     Output("ov-subtitle", "children"),
     Output("ov-tiles", "children"),
+    Output("ov-habits", "children"),
+    Output("ov-habits", "hidden"),
     Output("ov-chart", "figure"),
     Output("ov-legend", "children"),
     Output("ov-chart-note", "children"),
@@ -64,19 +80,24 @@ def short_span(months):
     Input("ov-group", "value"),
 )
 def update_overview(preset, year, start, end, card, category, group):
-    rows, months, data_end = selection(preset, year, start, end, card, category)
+    rows, months, data_end, on_cards = selection(preset, year, start, end, card, category)
     if rows.empty:
         message = "No transactions match these filters."
-        return message, [], empty_figure(message), [], "", [], []
+        return message, [], [], True, empty_figure(message), [], "", [], []
 
-    h = headline(rows, months, data_end=data_end)
+    config = load_habits()
+    categories = repo.categories()
+    h = headline(rows, months, data_end=data_end, set_aside=config["set_aside"])
     open_months = unfinished(months, data_end=data_end)
     totals = monthly_totals(rows, months, by=group)
-    order = stack_order(group, totals[group].unique(), repo.categories())
-    colors = series_colors(group, order, repo.category_colors())
+    order = stack_order(group, totals[group].unique(), categories)
+    category_colors = repo.category_colors()
+    colors = series_colors(group, order, category_colors)
     names = {value: series_name(group, value) for value in order}
+    pairs = habits(on_cards, months, h.month, h.average_months, config["pairs"], categories["name"])
+    pairs = pairs if h.month_over else []  # a month still filling up says little about habits
 
-    reference = ("Average", h.average)
+    reference = ("Typical month", h.typical)
     figure = monthly_columns(totals, group, order, colors, names, reference=reference, unfinished=open_months)
     legend = chart_legend([(names[value], colors[value]) for value in order], reference)
     note = chart_note(open_months, data_end)
@@ -91,10 +112,12 @@ def update_overview(preset, year, start, end, card, category, group):
     return (
         subtitle,
         headline_tiles(h, review_count, data_end),
+        habits_panel(pairs, h.month, category_colors),
+        not pairs,
         figure,
         legend,
         note,
-        group_table(table, group, h.month, colors, h),
+        group_table(table, group, h.month, colors, h, unjudged(group, categories)),
         merchants_table(top_merchants(rows), short_span(months)),
     )
 
@@ -112,7 +135,7 @@ def update_overview(preset, year, start, end, card, category, group):
 def open_detail(click, _clicks, preset, year, start, end, card, category, group):
     """List the transactions behind a month in the chart, or a name in a table."""
     trigger = ctx.triggered_id
-    rows, months, _ = selection(preset, year, start, end, card, category)
+    rows, months, _, _ = selection(preset, year, start, end, card, category)
 
     if trigger == "ov-chart":
         if not click or not click.get("points"):

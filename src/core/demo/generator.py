@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from . import merchants as m
 
-VERSION = 1  # change when the generator changes, so the demo's starting data is made again
+VERSION = 2  # change when the generator changes, so the demo's starting data is made again
 MONTHS_SHOWN = 18
 
 EVERYDAY = "demo_everyday"

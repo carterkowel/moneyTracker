@@ -1,0 +1,12 @@
+{
+  "_comment": [
+    "The Overview's habits: pairs of categories where you'd like the first to grow at the expense of the second.",
+    "Each pair needs both categories to exist (Settings); a pair with a missing one isn't shown.",
+    "set_aside: categories that come in big, planned lumps, such as trips. The Overview's headline and its typical month leave them out, so a trip doesn't make a month look cheap or expensive."
+  ],
+  "pairs": [
+    {"name": "Food", "good": "Groceries", "good_label": "Groceries", "bad": "Restaurants", "bad_label": "Eating out"},
+    {"name": "Getting around", "good": "Transit", "good_label": "Transit", "bad": "Rides", "bad_label": "Rides"}
+  ],
+  "set_aside": ["Travel"]
+}

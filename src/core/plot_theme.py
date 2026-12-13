@@ -24,14 +24,14 @@ TYPICAL_PLOT_PX = 1000  # about how wide a full-width chart's plot area is
 PALETTE = list(CATEGORY_PALETTE.values())
 
 # Needs and wants are two steps of the navy accent, so they never look like a
-# category (blue is Transportation, red Restaurants). Checked as a light-to-dark
+# category (blue is Transit, red Restaurants). Checked as a light-to-dark
 # ramp; the dark gray for "not sorted" stays distinct from the light step.
 NEEDS_COLOR = "#1F3A5F"
 WANTS_COLOR = "#7F9CC2"
 NOT_SORTED_COLOR = "#6E6E6E"
 NECESSITY_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Unknown": NOT_SORTED_COLOR}
 NECESSITY_ORDER = ["Needs", "Wants", "Unknown"]
-BUDGET_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Savings": PALETTE[4]}
+BUDGET_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Savings": CATEGORY_PALETTE["Travel"]}
 
 # Reference lines (averages, take-home pay) and good or bad changes
 REFERENCE = MUTED

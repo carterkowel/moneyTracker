@@ -74,18 +74,24 @@ def _note(*children, tone=""):
 
 
 def change_note(change):
-    """'16% below your monthly average', with an arrow; spending less reads as good."""
+    """'16% below your typical month', with an arrow; spending less reads as good."""
     if change is None:
         return _note("Nothing to compare with yet")
     points = round(change * 100)
     if points == 0:
-        return _note("About the same as your monthly average")
+        return _note("About the same as your typical month")
     up = points > 0
     return _note(
         html.I(className=f"bi bi-arrow-{'up' if up else 'down'} me-1", **HIDDEN_ICON),
-        f"{abs(points)}% {'above' if up else 'below'} your monthly average",
+        f"{abs(points)}% {'above' if up else 'below'} your typical month",
         tone="mt-bad" if up else "mt-good",
     )
+
+
+def _names(categories):
+    """['Travel'] -> 'travel'; two or more joined with 'and'."""
+    names = [c.lower() for c in categories]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def split_bar(needs, wants):
@@ -108,7 +114,10 @@ def headline_tiles(h, review_count, data_end):
     """
     month = fmt.month_name(h.month)
     if h.month_over:
-        spent = _tile(f"Spent in {month}", fmt.money(h.month_total, cents=False), change_note(h.change))
+        notes = [change_note(h.typical_change)]
+        if h.set_aside and round(h.set_aside_month) > 0:
+            notes.append(_note(f"Not counting {fmt.money(h.set_aside_month, cents=False)} of {_names(h.set_aside)}"))
+        spent = _tile(f"Spent in {month}", fmt.money(h.everyday, cents=False), *notes)
     else:
         spent = _tile(f"Spent so far in {month}", fmt.money(h.month_total, cents=False),
                       _note(f"Your data runs to {data_end:%b} {data_end.day}"))
@@ -116,8 +125,11 @@ def headline_tiles(h, review_count, data_end):
     first, last = h.average_months[0], h.average_months[-1]
     span = fmt.month_name(first, short=True) if first == last else \
         f"{fmt.month_name(first, short=True)} – {fmt.month_name(last, short=True)}"
-    average = _tile("Monthly average", fmt.money(h.average, cents=False),
-                    _note(f"{span}, {fmt.plural(len(h.average_months), 'month')}"))
+    notes = [_note(f"The middle month of {span}, {fmt.plural(len(h.average_months), 'month')}")]
+    if h.set_aside:
+        notes.append(_note(f"Without {_names(h.set_aside)}, which averages "
+                           f"{fmt.money(h.set_aside_average, cents=False)} a month"))
+    average = _tile("Typical month", fmt.money(h.typical, cents=False), *notes)
 
     sorted_total = h.needs + h.wants
     if sorted_total > 0:
@@ -140,6 +152,96 @@ def headline_tiles(h, review_count, data_end):
     return [spent, average, split, review]
 
 
+# ---------- Habits ----------
+
+SHARE_NOTICED = 3  # percentage points from typical before the share reads as up or down
+
+
+def _spark(habit, color):
+    """The bad one's share of both, month by month: small columns, with your typical share as a line."""
+    label = habit.bad_label.lower()
+    bars, said = [], []
+    for month, good, bad in habit.trend:
+        whole = good + bad
+        name = fmt.month_name(month, short=True)
+        if whole > 0:
+            share = bad / whole
+            said.append(f"{name} {fmt.percent(share)}")
+            bars.append(html.Span(className="mt-spark-bar", style={"height": f"{share * 100:.1f}%", "background": color},
+                                  title=f"{name}: {fmt.percent(share)} {label} "
+                                        f"({fmt.money(bad, cents=False)} of {fmt.money(whole, cents=False)})"))
+        else:
+            said.append(f"{name} none")
+            bars.append(html.Span(className="mt-spark-bar mt-spark-empty", title=f"{name}: nothing in either"))
+    if habit.typical_share is not None:
+        bars.append(html.Span(className="mt-spark-typical", style={"bottom": f"{habit.typical_share * 100:.1f}%"}))
+    return html.Div([
+        html.Div(bars, className="mt-spark", role="img",
+                 **{"aria-label": f"Share on {label} by month: {', '.join(said)}"}),
+        html.Div(f"Share on {label}, month by month. The line is your typical share.", className="mt-subtle"),
+    ], className="mt-spark-box")
+
+
+def _habit(habit, colors):
+    good_color = colors.get(habit.good_category, "#9A9A9A")
+    bad_color = colors.get(habit.bad_category, "#9A9A9A")
+    share, typical = habit.share, habit.typical_share
+    if share is None:
+        verdict = html.Span("Nothing in either", className="mt-habit-share")
+    else:
+        points = round((share - typical) * 100) if typical is not None else 0
+        tone, arrow = ("mt-bad", "up") if points >= SHARE_NOTICED else \
+            ("mt-good", "down") if points <= -SHARE_NOTICED else ("", None)
+        verdict = html.Span([
+            html.I(className=f"bi bi-arrow-{arrow} me-1", **HIDDEN_ICON) if arrow else None,
+            f"{fmt.percent(share)} {habit.bad_label.lower()}",
+        ], className=f"mt-habit-share {tone}".strip())
+
+    parts = [(habit.good_label, habit.good, good_color), (habit.bad_label, habit.bad, bad_color)]
+    bar = html.Div(
+        [html.Span(style={"flexGrow": amount, "background": color}) for _, amount, color in parts if amount > 0],
+        className="mt-split mt-habit-bar", role="img",
+        **{"aria-label": ", ".join(f"{name} {fmt.money(amount, cents=False)}" for name, amount, _ in parts)},
+    )
+    key = html.Div([
+        html.Span([_swatch(good_color), f"{habit.good_label} {fmt.money(habit.good, cents=False)}",
+                   html.Span(f" · typical {fmt.money(habit.typical_good, cents=False)}", className="mt-subtle")]),
+        html.Span([_swatch(bad_color), f"{habit.bad_label} {fmt.money(habit.bad, cents=False)}",
+                   html.Span(f" · typical {fmt.money(habit.typical_bad, cents=False)}", className="mt-subtle")]),
+    ], className="mt-habit-key")
+
+    return html.Div([
+        html.Div([
+            html.H3(habit.name, className="mt-habit-name"),
+            verdict,
+            html.Span(f"typical {fmt.percent(typical)}" if typical is not None else "", className="mt-subtle"),
+        ], className="mt-habit-head"),
+        html.Div([html.Div([bar, key], className="mt-habit-main"), _spark(habit, bad_color)],
+                 className="mt-habit-body"),
+    ], className="mt-habit")
+
+
+def habits_panel(items, month, colors):
+    """
+    Each pair of categories in config/habits.json, in the headline month
+    against your typical month.
+
+    Args:
+        items (list[core.overview.Habit]): The pairs.
+        month (pd.Period): The headline month.
+        colors (dict): Category -> color.
+    """
+    if not items:
+        return []
+    return [
+        html.Div([
+            html.H2("Habits", className="mt-panel-title"),
+            html.Span(f"{fmt.month_name(month)}, against your typical month", className="mt-subtle"),
+        ], className="mt-panel-head"),
+        *[_habit(item, colors) for item in items],
+    ]
+
+
 # ---------- Tables ----------
 
 def _drill(kind, value, children, keyed=False):
@@ -152,17 +254,18 @@ def _swatch(color):
     return html.Span(className="mt-swatch", style={"background": color}, **HIDDEN_ICON)
 
 
-def _change_cell(change, in_month):
+def _change_cell(change, in_month, judged=True):
+    """The change against the average. judged: color it, red for more and green for less."""
     if change is None:
         return html.Td("new", className="mt-num text-secondary")
     if in_month == 0:
         return html.Td("none", className="mt-num text-secondary")
     points = round(change * 100)
     tone = "mt-bad" if points > 0 else "mt-good" if points < 0 else ""
-    return html.Td(fmt.percent(change, signed=True), className=f"mt-num {tone}".strip())
+    return html.Td(fmt.percent(change, signed=True), className=f"mt-num {tone if judged else ''}".strip())
 
 
-def group_table(table, group, month, colors, total):
+def group_table(table, group, month, colors, total, unjudged=()):
     """
     The table under the chart, and its text version: per series, the
     average month, the latest month and the change.
@@ -173,6 +276,8 @@ def group_table(table, group, month, colors, total):
         month (pd.Period): The latest month that's over.
         colors (dict): Series -> color, as in the chart.
         total (core.overview.Headline): For the total row.
+        unjudged: Series whose changes aren't colored good or bad, such as
+            needs: more on transit isn't a bad sign.
     """
     month_label = fmt.month_name(month, short=True)
     head = html.Thead(html.Tr([
@@ -187,7 +292,7 @@ def group_table(table, group, month, colors, total):
                            keyed=True), scope="row"),
             html.Td(fmt.money(row.average, cents=False), className="mt-num"),
             html.Td(fmt.money(row.month, cents=False), className="mt-num"),
-            _change_cell(row.change, row.month),
+            _change_cell(row.change, row.month, judged=row.name not in unjudged),
         ])
         for row in table.itertuples(index=False)
     ])

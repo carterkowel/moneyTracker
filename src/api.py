@@ -1,15 +1,16 @@
 """
-The spending score API, for a desk gadget or anything else on your network.
+The eating-out score API, for a desk gadget or anything else on your network.
 
     python src/api.py
 
 Then GET http://<this computer>:8051/api/spending-score with your key in an
 X-API-Key header returns, for example:
 
-    {"score":7,"label":"On track","spent":812.4,"budget":1500.0,"expected":822.58,
-     "period":"2026-12","as_of":"2026-12-17","stale":false}
+    {"score":5,"label":"A bit over","period":"2026-11","spent":463.0,"target":400.0,
+     "prev_score":4,"streak":0,"so_far":180.0,"as_of":"2026-12-12","import_due":false,
+     "rides":77.0}
 
-core/score.py explains the score. It runs apart from the app and serves only
+core/score.py explains the score and each field. It runs apart from the app and serves only
 the score, so the app itself, which has no login, can stay on this computer
 alone (127.0.0.1). It reads your data and can't change it.
 

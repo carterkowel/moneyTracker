@@ -54,7 +54,7 @@ def test_spending_looks_real():
     everything = [t for rows in months.values() for t in rows]
     by_category = collections.Counter(t.category for t in everything if t.kind == "purchase")
     assert by_category.most_common(2)[0][0] in ("Restaurants", "Groceries")
-    assert set(by_category) == {"Groceries", "Restaurants", "Transportation", "Shopping", "Wellbeing/Health Care",
+    assert set(by_category) == {"Groceries", "Restaurants", "Transit", "Rides", "Shopping", "Wellbeing/Health Care",
                                 "Recreation/entertainment", "Travel", "Miscellaneous"}
 
     # Bills on the same day every month, for the same amount
@@ -194,7 +194,7 @@ def test_the_template(demo_folder):
     finally:
         conn.close()
     expected = generator.transactions(generator.first_day(TODAY), bank.starting_data_end(TODAY))
-    assert count == len(expected) and uncategorized == 0 and categories == 8
+    assert count == len(expected) and uncategorized == 0 and categories == 9
     assert first >= "2025-06-01" and last <= "2026-11-15"
     assert int(version) == sandbox.TEMPLATE_LABELS_VERSION
 
