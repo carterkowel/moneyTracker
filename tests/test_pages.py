@@ -1,19 +1,21 @@
 """The pages, through their real callbacks, called the way the browser calls them."""
 import builtins
 import glob
+import json
 import os
 
 import pytest
 
 from components.period_filter import MANUAL, period_ids, show_period_inputs
 from core import categorize, db, importer, repo
+from core.cards import catalog as card_catalog
 from core.plot_theme import NEEDS_COLOR, NEUTRAL, NOT_SORTED_COLOR, WANTS_COLOR
 from support import (
     BMO_CSV, SCOTIA_CSV, data_url, find_props, id_key, make_pdf, text_of, texts, values, write_root_csv,
     year_of_data,
 )
 
-PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cashback", "/tools/50_30_20"]
+PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20"]
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOWN, INLINE, HIDDEN = {"display": "block"}, {"display": "inline-block"}, {"display": "none"}
 NO_DATA = "No transactions yet. Upload a statement to get started."
@@ -191,16 +193,71 @@ def bars(out):
     return [trace for trace in out["ov-chart"]["figure"]["data"] if trace["type"] == "bar"]
 
 
-def cashback(client, preset, groceries=None, other=None, rates=(3, 0.5, 0), **period):
-    grocery_rate, other_rate, fee = rates
-    return client.call((period_ids("cashback")["preset"], "value"), {
-        **period_values("cashback", preset, **period),
-        ("grocery-rate", "value"): grocery_rate,
-        ("other-rate", "value"): other_rate,
-        ("annual-cost", "value"): fee,
-        ("yearly-groceries", "value"): groceries,
-        ("yearly-other", "value"): other,
-    })
+# Made-up cards, so these tests don't change when real cards do. Two have the ids of cards in the test data.
+TEST_CARDS = [
+    {"id": "bmo_cashback", "name": "Grocer Card", "short": "Grocer", "base": 0.5,
+     "tiers": [{"categories": ["groceries"], "rate": 3, "cap": 500, "per": "month"}]},
+    {"id": "scotia_scene", "name": "Flat Card", "short": "Flat", "base": 1},
+    {"id": "fee_card", "name": "Fee Card", "short": "Fee", "base": 5, "annual_fee": 120, "first_year_fee": 0,
+     "welcome": {"text": "A made-up offer", "value": 50}, "source_url": "https://example.com/fee-card",
+     "last_verified": "2026-01-01"},
+]
+
+
+@pytest.fixture
+def test_cards(monkeypatch):
+    with open(card_catalog.REWARD_CATEGORIES_FILE, encoding="utf-8") as f:
+        categories = json.load(f)
+    built = card_catalog.build({"last_checked": "2026-01-01", "cards": TEST_CARDS}, categories)
+    monkeypatch.setattr(card_catalog, "load", lambda: built)
+    return built
+
+
+def spend_ids(catalog):
+    return [{"type": "cards-spend", "key": key} for key in catalog.keys]
+
+
+def cards_spending(client, catalog, preset, **period):
+    """What the card comparison fills in for a period: (store, {kind: amount per year}, cards shown)."""
+    values = {**period_values("cards", preset, **period),
+              **{(id_key(spend_id), "value"): None for spend_id in spend_ids(catalog)}}
+    out = client.call((period_ids("cards")["preset"], "value"), values, output="cards-actual.data")
+    amounts = {json.loads(key)["key"]: props["value"] for key, props in out.items() if key.startswith("{")}
+    return out["cards-actual"]["data"], amounts, out["cards-compare"]["value"]
+
+
+def compare_cards(client, catalog, store, amounts, first_year=False, custom=None, shown=None):
+    values = {("cards-actual", "data"): store, ("cards-first-year", "value"): first_year,
+              ("cards-custom", "data"): custom, ("cards-compare", "value"): shown}
+    for spend_id in spend_ids(catalog):
+        values[(id_key(spend_id), "value")] = amounts.get(spend_id["key"])
+        values[(id_key(spend_id), "id")] = spend_id
+    return client.call(("cards-actual", "data"), values, output="cards-ranking.children")
+
+
+def words(tree):
+    """The text of a serialized layout as one string, pieces joined by spaces."""
+    return " ".join(texts(tree))
+
+
+def table_rows(table, part="Tbody"):
+    """The text of each cell, row by row, in one part of a serialized html.Table."""
+    section = next(c for c in table["props"]["children"] if c["type"] == part)
+    rows = section["props"]["children"]
+    rows = rows if isinstance(rows, list) else [rows]
+    return [[" ".join(texts(cell)) for cell in row["props"]["children"]] for row in rows]
+
+
+def edit_custom(client, trigger=("custom-add", "n_clicks"), value=1, saved=None, status=200, name=None, fee=None,
+                base=None, bonuses=()):
+    values = {(id_key(trigger[0]), trigger[1]): value, ("custom-name", "value"): name, ("custom-fee", "value"): fee,
+              ("custom-base", "value"): base, ("cards-custom", "data"): saved}
+    for row in range(3):
+        kind, pct, cap = bonuses[row] if row < len(bonuses) else (None, None, None)
+        values[(id_key({"type": "custom-kind", "row": row}), "value")] = kind
+        values[(id_key({"type": "custom-rate", "row": row}), "value")] = pct
+        values[(id_key({"type": "custom-cap", "row": row}), "value")] = cap
+    return client.call(trigger, values, output="cards-custom.data", status=status)
 
 
 def budget(client, preset, **period):
@@ -249,11 +306,15 @@ def test_every_page_works_with_no_data(client):
     assert status[1] == f"The model starts once you have {categorize.MIN_EXAMPLES} categorized transactions."
     assert find_props(page, "backtest-result")["children"] is None
 
-    # The tools start with typing your own numbers
-    for path, page_name in [("/tools/cashback", "cashback"), ("/tools/50_30_20", "budget")]:
-        assert find_props(client.visit(path), period_ids(page_name)["preset"])["value"] == MANUAL
-    out = cashback(client, MANUAL, groceries=1000, other=2000, rates=(3, 1, 0))
-    assert "$50.00" in text_of(out["net-value"])
+    # The budget starts with typing your own numbers; the card comparison with amounts you type
+    assert find_props(client.visit("/tools/50_30_20"), period_ids("budget")["preset"])["value"] == MANUAL
+    catalog = card_catalog.load()
+    assert find_props(client.visit("/tools/cards"), {"type": "cards-spend", "key": "groceries"}) is not None
+    store, amounts, _ = cards_spending(client, catalog, "all")
+    assert set(amounts.values()) == {0}
+    out = compare_cards(client, catalog, store, {**amounts, "groceries": 1000})
+    assert "Your cards now" not in words(out["cards-ranking"])
+    assert words(out["cards-ranking-note"]).endswith("on your what-if spending of $1,000 a year.")
 
 
 # ---------- Importing ----------
@@ -409,7 +470,7 @@ def test_pages_show_new_data_without_a_restart(client, data_dir):
                             "Notes", "review"}
     assert (rows[0]["Date"], rows[0]["Card"], rows[0]["How"]) == ("2025-12-15", "BMO CashBack", "Old CSV")
 
-    for path, page in [("/", "overview"), ("/tools/cashback", "cashback"), ("/tools/50_30_20", "budget")]:
+    for path, page in [("/", "overview"), ("/tools/cards", "cards"), ("/tools/50_30_20", "budget")]:
         layout = client.visit(path)
         year = find_props(layout, period_ids(page)["year"])
         assert year["value"] == 2025 and [o["value"] for o in year["options"]] == [2025, 2024]
@@ -807,19 +868,94 @@ def test_period_filter_shows_the_inputs_a_preset_needs():
     assert show_period_inputs("all") == show_period_inputs(MANUAL) == (hidden, hidden)
 
 
-def test_cashback(client, data_dir):
+def test_card_comparison(client, data_dir, test_cards):
+    load_years(data_dir, 2025)  # $100 of groceries a month on bmo_cashback, a $1,200 trip on scotia_scene
+    page = client.visit("/tools/cards")
+    for spend_id in spend_ids(test_cards):
+        assert find_props(page, spend_id) is not None
+
+    # December's data stops on the 15th, so it's left out like on the Overview: 11 months
+    store, amounts, shown = cards_spending(client, test_cards, "by_year", year=2025)
+    assert amounts["groceries"] == 1200 and amounts["travel"] == round(1200 * 12 / 11)
+    assert sum(amounts.values()) == 1200 + 1309
+    assert shown == ["bmo_cashback", "scotia_scene", "fee_card"], "your cards first"
+
+    out = compare_cards(client, test_cards, store, amounts, shown=shown)
+    assert words(out["cards-badge"]) == "Actual"
+    assert texts(out["cards-total"]) == ["Total", "$2,509", "$209 a month"]
+    assert words(out["cards-ranking-note"]) == ("Rewards less the annual fee, on $2,509 a year, your average month "
+                                                  "in January 2025 – November 2025 times 12.")
+    rows = table_rows(out["cards-ranking"]["children"])
+    # Grocer: 3% of $1,200 = $36; Flat: 1% of $1,309 = $13
+    assert rows[0] == ["Your cards now As you used them: Grocer, Flat", "$0", "$49", "$49", "now"]
+    assert rows[1] == ["Grocer + Flat Grocer for groceries, Flat for the rest", "$0", "$49", "$49", "same"]
+    assert [r[0].split(" Yours")[0].split(" 5%")[0] for r in rows[2:]] == ["Grocer Card", "Flat Card", "Fee Card"]
+    assert [r[-1] for r in rows[2:]] == ["−$7", "−$24", "−$44"]
+    summary = texts(out["cards-summary"])
+    assert summary[:2] == ["Best with the cards you hold", "You already use them about as well as they can be used."]
+    assert summary[3].endswith("Nothing here beats how you use your cards now.")
+
+    # Where each card earns: only the kinds you spend on
+    earn = out["cards-earn"]["children"]
+    assert table_rows(earn) == [["Groceries", "$1,200", "$36 3% to $500/mo", "$12 1%", "$60 5%"],
+                                ["Travel", "$1,309", "$7 0.5%", "$13 1%", "$65 5%"]]
+    assert table_rows(earn, "Tfoot")[-1] == ["You keep", "", "$43", "$25", "$5"]
+    notes = words(out["cards-notes"])
+    assert "Fee Card" in notes and "pays off against the best no-fee card from about $300 a month" in notes
+    assert "you're under that" in notes and "checked 2026-01-01" in notes
+    assert "Grocer Card (yours)" in notes
+
+    # A what-if: ten times the groceries goes over the $500 monthly cap
+    out = compare_cards(client, test_cards, store, {**amounts, "groceries": 12000}, shown=shown)
+    assert words(out["cards-badge"]) == "What-if"
+    assert "your what-if spending of $13,309 a year" in words(out["cards-ranking-note"])
+    rows = table_rows(out["cards-ranking"]["children"])
+    assert rows[0][0].startswith("Fee Card") and rows[0][3] == "$545"  # 5% of $13,309 less $120
+    assert "3% on groceries up to $500 a month: you went over it in 11 of 11 months" in words(out["cards-notes"])
+
+    # The first year: the fee card's fee is waived and its offer counts; yours have none left
+    out = compare_cards(client, test_cards, store, amounts, first_year=True, shown=shown)
+    header = texts(next(c for c in out["cards-ranking"]["children"]["props"]["children"] if c["type"] == "Thead"))
+    assert header[:3] == ["Card", "Fee (first year)", "Rewards and welcome offer"]
+    rows = table_rows(out["cards-ranking"]["children"])
+    assert rows[0][0].startswith("Fee Card") and rows[0][1:4] == ["$0", "$175", "$175"]
+    assert "Welcome offer: A made-up offer" in words(out["cards-notes"])
+
+    # Old links to the cashback calculator land here
+    response = client.http.get("/tools/cashback")
+    assert response.status_code in (301, 302, 308) and response.headers["Location"].endswith("/tools/cards")
+
+
+def test_adding_your_own_card(client, data_dir, test_cards):
     load_years(data_dir, 2025)
+    out = edit_custom(client, name="  ", base=2)
+    assert out["custom-message"]["children"] == "Give the card a name."
+    out = edit_custom(client, name="Mine", bonuses=[("dining", None, None)])
+    assert out["custom-message"]["children"] == "Each higher rate needs a kind of spending and a rate."
 
-    out = cashback(client, "all")
-    assert out["yearly-groceries"]["value"] == pytest.approx(1200.0)
-    assert out["yearly-other"]["value"] == pytest.approx(1200.0)
-    assert out["yearly-groceries"]["disabled"] is True
-    assert "$42.00" in text_of(out["net-value"])  # 3% of $1,200 + 0.5% of $1,200
+    out = edit_custom(client, name="Mine", fee=10, base=1, bonuses=[("groceries", 10, 50), ("travel", 4, None)])
+    (card,) = out["cards-custom"]["data"]
+    assert card["tiers"] == [{"categories": ["groceries"], "rate": 10, "cap": 50, "per": "month"},
+                             {"categories": ["travel"], "rate": 4}]
+    assert out["custom-message"]["children"] == "Added Mine. It's in the ranking now."
+    assert out["custom-name"]["value"] == ""
+    saved = out["cards-custom"]["data"]
 
-    # Your own numbers are left as you typed them
-    out = cashback(client, MANUAL, groceries=1000, other=2000, rates=(3, 1, 100))
-    assert "value" not in out["yearly-groceries"] and out["yearly-groceries"]["disabled"] is False
-    assert "-$50.00" in text_of(out["net-value"])  # $30 + $20 - $100 fee
+    listed = client.call(("cards-custom", "data"), {("cards-custom", "data"): saved}, output="custom-list.children")
+    assert "Mine" in words(listed["custom-list"])
+    assert "$10 fee · 10% groceries to $50 a month, 4% travel, 1% the rest" in words(listed["custom-list"])
+
+    store, amounts, shown = cards_spending(client, test_cards, "by_year", year=2025)
+    out = compare_cards(client, test_cards, store, amounts, custom=saved, shown=shown + [card["id"]])
+    names = [row[0] for row in table_rows(out["cards-ranking"]["children"])]
+    mine = next(n for n in names if n.startswith("Mine"))
+    assert "Your own card" in mine
+    assert "Your own card, kept in this browser." in words(out["cards-notes"])
+
+    remove = ({"type": "custom-remove", "id": card["id"]}, "n_clicks")
+    edit_custom(client, trigger=remove, value=None, saved=saved, status=204)  # the button appearing
+    out = edit_custom(client, trigger=remove, value=1, saved=saved)
+    assert out["cards-custom"]["data"] == [] and out["custom-message"]["children"] == "Removed Mine."
 
 
 def test_budget(client, data_dir):

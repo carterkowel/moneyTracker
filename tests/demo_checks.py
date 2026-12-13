@@ -20,7 +20,7 @@ from config import settings  # noqa: E402
 from core import categorize, importer, repo  # noqa: E402
 from support import BMO_CSV, DashClient, data_url, find_props, id_key, texts  # noqa: E402
 
-PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cashback", "/tools/50_30_20"]
+PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20"]
 
 
 def refused(change):

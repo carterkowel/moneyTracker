@@ -110,7 +110,13 @@ class DashClient:
             return {"id": id_value(spec["id"]), "property": spec["property"],
                     "value": values.get((spec["id"], spec["property"]))}
 
-        outputs = split_outputs(cb["output"])
+        # A pattern output (ALL) stands for the dict ids in `values` that fit it
+        outputs = []
+        for spec in split_outputs(cb["output"]):
+            if isinstance(spec["id"], dict) and any(isinstance(v, list) for v in spec["id"].values()):
+                spec = [{"id": id_value(key), "property": prop} for (key, prop) in values
+                        if prop == spec["property"] and key.startswith("{") and fits(spec["id"], id_value(key))]
+            outputs.append(spec)
         body = {
             "output": cb["output"],
             "outputs": outputs if len(outputs) > 1 else outputs[0],

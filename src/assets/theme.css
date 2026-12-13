@@ -589,10 +589,200 @@ hr {
   margin-right: 0;
 }
 
+/* ---------- Card comparison ---------- */
+.mt-badge {
+  background: var(--mt-accent-soft);
+  border-radius: 999px;
+  color: var(--mt-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.125rem 0.625rem;
+}
+.mt-badge-whatif {
+  background: #FBF1DA;
+  color: #6B4A00;
+}
+.mt-strong {
+  font-weight: 600;
+}
+.mt-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+/* Spending per year: a label and an amount per row */
+.mt-spend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.mt-spend-row {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  margin: 0;
+}
+.mt-spend-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  min-width: 0;
+}
+.mt-spend-label .mt-subtle {
+  font-size: 0.75rem;
+}
+.mt-spend-name {
+  font-size: 0.875rem;
+}
+.mt-spend-input {
+  flex: 0 0 8.5rem;
+}
+.mt-spend-input .form-control {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.mt-spend-total {
+  align-items: flex-start;
+  border-top: 1px solid #ECEAE4;
+  display: flex;
+  font-weight: 600;
+  justify-content: space-between;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+.mt-spend-figure {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+.mt-spend-figure .mt-subtle {
+  font-weight: 400;
+}
+
+/* The ranking: a bar for what each option keeps, your cards today in the darker step */
+.mt-rank-name {
+  font-weight: 600;
+}
+.mt-rank-table th[scope="row"] .mt-subtle {
+  font-size: 0.75rem;
+}
+.mt-bar-cell {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  min-width: 9rem;
+}
+.mt-bar-track {
+  flex: 1 1 auto;
+  min-width: 3rem;
+}
+.mt-bar {
+  border-radius: 0 4px 4px 0;
+  display: block;
+  height: 10px;
+}
+.mt-bar-value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  min-width: 3.5rem;
+  text-align: right;
+}
+.mt-row-now th,
+.mt-row-now td {
+  background: var(--mt-accent-soft);
+}
+.mt-summary {
+  border-top: 1px solid #ECEAE4;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.875rem;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+.mt-summary:empty {
+  display: none;
+}
+
+/* Where each card earns, and each card's fine print */
+.mt-compare-pick {
+  margin-bottom: 0.75rem;
+  max-width: 48rem;
+}
+.mt-earn-table th[scope="row"] {
+  white-space: nowrap;
+}
+/* The kind of spending stays in view while the cards scroll sideways */
+.mt-earn-table th:first-child {
+  background: var(--mt-surface);
+  left: 0;
+  position: sticky;
+  z-index: 1;
+}
+.mt-card-notes {
+  display: grid;
+  gap: 0 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  margin-top: 0.75rem;
+}
+.mt-card-note {
+  border-top: 1px solid #ECEAE4;
+  font-size: 0.8125rem;
+  padding: 0.75rem 0;
+}
+.mt-card-note-title {
+  font-size: 0.875rem;
+  margin: 0 0 0.125rem;
+}
+.mt-card-note ul {
+  margin: 0.5rem 0;
+  padding-left: 1.1rem;
+}
+.mt-card-note li {
+  margin-bottom: 0.25rem;
+}
+
+/* Cards you added */
+.mt-custom-cards {
+  margin-top: 1rem;
+}
+.mt-custom-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mt-custom-item {
+  align-items: center;
+  border-top: 1px solid #ECEAE4;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 0.25rem 0;
+}
+.mt-footnote {
+  font-size: 0.8125rem;
+  max-width: 48rem;
+}
+
 @media (max-width: 576px) {
   .mt-data-table th,
   .mt-data-table td {
     padding: 0.5rem 0.375rem;
+  }
+  /* On a phone the card names need the room; the amounts carry what the bars show */
+  .mt-bar-track {
+    display: none;
+  }
+  .mt-bar-cell {
+    min-width: 0;
+  }
+  .mt-rank-table th[scope="row"] {
+    min-width: 10rem;
   }
   .mt-panel {
     padding: 0.75rem;

@@ -2,7 +2,7 @@
 
 **moneyTracker** is a multipage interactive dashboard built with [Dash](https://dash.plotly.com/) that makes tracking your expenses and analyzing spending habits effortless.  
 
-It allows you to upload your credit card statements, categorize transactions, explore spending patterns, and use financial tools like cashback calculators and budgeting helpers — all in one place.
+It allows you to upload your credit card statements, categorize transactions, explore spending patterns, and use tools like a credit card comparison and a budget check — all in one place.
 
 ---
 
@@ -49,13 +49,15 @@ The home page. One row of filters (period, cards, categories, and what to group 
 
 ---
 
-### Tools / Credit Card Cashback Calculator
-- Quickly estimate how much cashback you’d earn with various credit cards.
-- Compare against your actual spending data.
-- Helps decide whether to:
-  - Stick with your current cards,
-  - Switch to a new one, or
-  - Justify annual-fee cards.
+### Tools / Card comparison
+- Ranks credit cards by what you'd keep in a year, rewards less the annual fee, on your own spending for the period you pick.
+- Sorts your spending into the kinds cards reward: groceries, dining, food delivery, gas, transit, recurring bills, drugstores and so on. Merchant names come first (Safeway is a Sobeys-family store, Costco isn't counted as groceries), then your categories.
+- Works month by month, so a cap like "3% on the first $500 a month" counts only in the months you go over it.
+- Shows what your cards earn the way you use them now, the best way to split your spending between the cards you hold, and the best pair of cards overall.
+- Type over any amount to try a what-if, and tick "First year" to count welcome offers and fee waivers. It leaves out offers you can't get, such as one only for people new to a bank whose card you hold.
+- A side-by-side table shows where each card earns, with how close you come to each cap, and the spending at which a fee card pays for itself.
+- Add a card of your own; it's kept in your browser.
+- The cards and their rates are in `src/config/card_catalog.json`, each with the page the rates came from and the date they were checked. Rates change, so check the issuer's site before applying. The kinds of spending, and which merchants and categories go in each, are in `src/config/reward_categories.json`.
 
 ---
 

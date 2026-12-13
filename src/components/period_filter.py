@@ -1,5 +1,5 @@
 """
-The date-range control shared by the Overview, the cashback calculator and the
+The date-range control shared by the Overview, the card comparison and the
 budget tool: all data, the last 12 full months, one year, or a custom range.
 The matching logic is core.periods.filter_period.
 

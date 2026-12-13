@@ -22,7 +22,7 @@ navbar = dbc.Navbar(
                             nav=True,
                             in_navbar=True,
                             children=[
-                                dbc.DropdownMenuItem("Cashback calculator", href="/tools/cashback"),
+                                dbc.DropdownMenuItem("Card comparison", href="/tools/cards"),
                                 dbc.DropdownMenuItem("Budget (50/30/20)", href="/tools/50_30_20"),
                             ],
                         ),
