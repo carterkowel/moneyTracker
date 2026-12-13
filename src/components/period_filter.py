@@ -1,12 +1,13 @@
 """
-The date-range control shared by Analysis, the cashback calculator and the
-50/30/20 tool: all data, the last 12 full months, one year, or a custom range.
+The date-range control shared by the Overview, the cashback calculator and the
+budget tool: all data, the last 12 full months, one year, or a custom range.
 The matching logic is core.periods.filter_period.
 
-Each page's control has ids like {"type": "period-preset", "page": "analysis"};
+Each page's control has ids like {"type": "period-preset", "page": "overview"};
 use period_ids(page) to refer to them in callbacks. One pattern-matching
 callback below shows the year or date inputs for every page.
 """
+import pandas as pd
 from dash import MATCH, Input, Output, callback, dcc, html
 
 PRESETS = [
@@ -22,6 +23,12 @@ MANUAL_OPTION = {"label": "Enter my own numbers", "value": MANUAL}
 
 HIDDEN = {"display": "none"}
 SHOWN = {"display": "block"}
+
+
+def recent_preset(dates):
+    """The last 12 full months, unless the data stops before them; then all of it."""
+    year_ago = (pd.Timestamp.today().to_period("M") - 12).start_time
+    return "last12" if (dates >= year_ago).any() else "all"
 
 
 def period_ids(page):

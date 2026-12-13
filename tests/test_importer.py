@@ -123,6 +123,13 @@ def test_a_card_in_the_file_name_wins_over_the_last_choice(data_dir):
     assert (upload.statement.card, upload.card_from) == ("scotia_momentum", "file name")
 
 
+def test_scotia_card_payments_are_left_out(data_dir):
+    """Scotiabank prints a payment from your bank account as a "scotiabank transit" credit."""
+    upload = read_one(SCOTIA_CSV, "scene.csv")
+    assert sorted(upload.skipped["Description"]) == ["PAYMENT FROM - *****12*3456", "SCOTIABANK TRANSIT"]
+    assert upload.kept["Amount"].tolist() == [54.32, 18.20, -15.00]
+
+
 # ---------- The preview ----------
 
 def test_prepare_marks_duplicates_and_suggests_categories(data_dir):

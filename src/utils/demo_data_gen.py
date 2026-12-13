@@ -115,4 +115,4 @@ if __name__ == "__main__":
     output_path = os.path.join(output_dir, "demo.csv")
     df.to_csv(output_path, index=False)
 
-    print(f"✅ Demo data generated: {output_path} ({len(df)} rows)")
+    print(f"Demo data written to {output_path} ({len(df)} rows)")

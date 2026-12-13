@@ -1,15 +1,14 @@
 import dash
-from dash import html, dcc
+from dash import dcc, html
 
 from core import repo
-from core.plot_theme import GRAPH_CONFIG
 from . import callbacks  # noqa: F401 (registers this page's callbacks)
-from .components import budget_inputs, performance_markers
+from .components import budget_inputs, trend_section
 
 dash.register_page(
     __name__,
     path="/tools/50_30_20",
-    title="50-30-20 Budgeting"
+    title="Budget"
 )
 
 
@@ -18,16 +17,17 @@ def layout(**kwargs):
     dates = repo.load_transactions()["Date"]
 
     return html.Div([
-        html.H1("50/30/20 budget"),
-        html.P(
-            "How your month compares with 50% on needs, 30% on wants and 20% saved.",
-            className="text-secondary mb-0"
-        ),
-        html.Hr(),
+        dcc.Store(id="budget-saved", storage_type="local"),  # what you typed, kept in this browser
+        html.H1("Budget"),
+        html.P("How your take-home pay splits against 50% on needs, 30% on wants and 20% saved.",
+               className="text-secondary"),
 
         budget_inputs(dates),
 
-        dcc.Graph(id="budget-pie-chart", config=GRAPH_CONFIG, className="mt-4"),
+        html.Section([
+            html.H2("Your split", className="mt-panel-title"),
+            html.Div(id="budget-result"),
+        ], className="mt-panel"),
 
-        performance_markers(),
+        trend_section(),
     ])

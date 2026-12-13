@@ -4,6 +4,7 @@ import dash_bootstrap_components as dbc
 
 from components.grid import MONEY, grid, how_label
 from core import merchant
+from core.fmt import money
 from core.parsers import card_label
 from core.repo import UNCATEGORIZED
 
@@ -17,10 +18,6 @@ VIEWS = [
 
 def _plural(n, word, plural=None):
     return f"{n} {word if n == 1 else (plural or word + 's')}"
-
-
-def money(amount):
-    return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
 
 
 # ---------- The table ----------
@@ -52,7 +49,7 @@ def in_view(df, view, review_ids):
     return df
 
 
-def transactions_grid(rows, category_names, editable):
+def transactions_grid(rows, category_names, editable, search=""):
     columns = [
         {"field": "Date", "width": 125, "filter": "agTextColumnFilter"},
         {"field": "Description", "flex": 2, "minWidth": 220, "tooltipField": "Description", "filter": False},
@@ -76,6 +73,7 @@ def transactions_grid(rows, category_names, editable):
             "singleClickEdit": True,
             "stopEditingWhenCellsLoseFocus": True,
             "pagination": False,
+            "quickFilterText": search,
         },
     )
 

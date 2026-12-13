@@ -13,6 +13,10 @@ name.
 import re
 import unicodedata
 
+# Bump when clean() changes, so the merchant names stored with your
+# transactions are worked out again (core.db.fill_merchants)
+VERSION = 2
+
 # Payment processors that print their own name, then "*", then the merchant's
 PROCESSORS = {
     "SQ", "SQU", "TST", "PAYPAL", "PP", "SP", "FS", "LS", "DD", "IC", "CKO", "PY", "ZTL", "PAR", "SUMUP", "IZ", "EB",
@@ -51,7 +55,15 @@ CITY_WORDS = sorted(
 )
 
 # Words left dangling once a store number is cut off: "7-ELEVEN STORE 1234" -> "7-ELEVEN"
-TRAILING_NOISE = {"STORE", "STR", "NO", "#", "-", "&"}
+TRAILING_NOISE = {"#", "-", "&"}
+AFTER_STORE_NUMBER = {"STORE", "STR", "NO"}
+
+# A purchase in another currency, as BMO prints it: "USD 12.50@1.3650 UBER TRIP"
+FOREIGN = re.compile(r"^[A-Z]{3} ?[\d.,]+@[\d.,]+\s*")
+# Processors as Scotiabank prints them, without a star: "TST-COPPER KETTLE", "LS BLUE FERN", "DD/DOORDASH"
+BARE_PREFIX = re.compile(r"^(?:TST|LS|SQ|DD|SP)(?:\s*[-/]\s*|\s+)(?=\S)")
+# A store number glued to the end of a name: "SHOPPERSDRUGMART1234", "CAMPUS FOOD-12345"
+GLUED_NUMBER = re.compile(r"([A-Z][A-Z'&.-]*[A-Z])-?\d{3,}")
 DANGLING = {"OF", "THE", "AND", "AT", "DE", "LA"}  # a cleaned name never ends on these
 
 
@@ -117,8 +129,10 @@ def clean(description):
     province removed. Uppercase, like the statement. Empty if there's nothing
     left.
     """
-    text = ascii_upper(description).replace("#", " #")
+    text = FOREIGN.sub("", ascii_upper(description).strip())
+    text = BARE_PREFIX.sub("", text).replace("#", " #")
     text = _without_star(text)
+    text = re.sub(r"^\s*#\s*\d+\s+", "", text)  # a store number in front: "#412 SPORT CHEK"
     tokens = [t for t in (_tidy(tok) for tok in re.split(r"[\s/\\|,;:()\[\]{}]+", text)) if t]
 
     # A number after the name starts the store number, phone or reference, and
@@ -126,6 +140,10 @@ def clean(description):
     cut = False
     seen_word = False
     for i, token in enumerate(tokens):
+        glued = GLUED_NUMBER.fullmatch(token)
+        if glued and len(re.sub(r"[^A-Z]", "", glued.group(1))) >= 4:
+            tokens, cut = tokens[:i] + [glued.group(1)], True
+            break
         if seen_word and any(c.isdigit() for c in token):
             tokens, cut = tokens[:i], True
             break
@@ -135,6 +153,22 @@ def clean(description):
     if not cut and len(tokens) >= 2 and tokens[-1] in REGIONS:
         tokens = _drop_city(tokens[:-1])
 
-    while len(tokens) > 1 and tokens[-1] in TRAILING_NOISE:
+    while len(tokens) > 1 and (tokens[-1] in TRAILING_NOISE or (cut and tokens[-1] in AFTER_STORE_NUMBER)):
         tokens.pop()
     return " ".join(tokens)
+
+
+SHOUTED = re.compile(r"[A-Za-z][A-Za-z']*")
+
+
+def display(name):
+    """
+    A cleaned merchant name in ordinary capitals: 'SAVE ON FOODS' -> 'Save On Foods'.
+    Words without vowels, such as initials ('JJ BEAN') and 'A&W', stay as they are.
+    """
+    def fix(match):
+        word = match.group()
+        if not re.search(r"[AEIOUY]", word, re.IGNORECASE):
+            return word
+        return word[0].upper() + word[1:].lower()
+    return SHOUTED.sub(fix, name or "")

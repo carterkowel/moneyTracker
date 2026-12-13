@@ -34,7 +34,7 @@ def layout(**kwargs):
                 dbc.Button("Add a category", id="category-add", color="primary", outline=True, size="sm",
                            disabled=not editable),
             ], className="d-flex justify-content-between align-items-center mb-2"),
-            html.P("Needs and wants split your spending on the Analysis page and in the budget tool. Each "
+            html.P("Needs and wants split your spending on the Overview and in the budget tool. Each "
                    "category keeps its color in every chart.", className="text-secondary small"),
             html.Div(categories_table(repo.category_usage(), editable), id="categories-table"),
             html.Div(id="categories-message", className="small"),

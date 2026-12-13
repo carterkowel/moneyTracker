@@ -7,13 +7,13 @@ import pytest
 
 from components.period_filter import MANUAL, period_ids, show_period_inputs
 from core import categorize, db, importer, repo
-from core.plot_theme import BUDGET_COLORS, NEUTRAL
+from core.plot_theme import NEEDS_COLOR, NEUTRAL, NOT_SORTED_COLOR, WANTS_COLOR
 from support import (
     BMO_CSV, SCOTIA_CSV, data_url, find_props, id_key, make_pdf, text_of, texts, values, write_root_csv,
     year_of_data,
 )
 
-PAGES = ["/", "/import", "/settings", "/analysis", "/tools/cashback", "/tools/50_30_20"]
+PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cashback", "/tools/50_30_20"]
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOWN, INLINE, HIDDEN = {"display": "block"}, {"display": "inline-block"}, {"display": "none"}
 NO_DATA = "No transactions yet. Upload a statement to get started."
@@ -164,13 +164,31 @@ def add_rule(client, pattern, category, is_regex=False, apply=True):
     })
 
 
-# ---------- Analysis and the tools ----------
+# ---------- The Overview and the tools ----------
 
-def analysis(client, preset="all", grouping="Category", **period):
-    return client.call((period_ids("analysis")["preset"], "value"), {
-        **period_values("analysis", preset, **period),
-        ("grouping-dropdown", "value"): grouping,
-    })
+def overview_values(preset="by_year", year=2025, card="all", category="all", group="Category", **period):
+    return {
+        **period_values("overview", preset, year=year, **period),
+        ("ov-card", "value"): card,
+        ("ov-category", "value"): category,
+        ("ov-group", "value"): group,
+    }
+
+
+def overview(client, **choices):
+    """The Overview for one set of filters; by default, all of 2025 by category."""
+    return client.call((period_ids("overview")["preset"], "value"), overview_values(**choices))
+
+
+def drill(client, trigger, value=1, **choices):
+    """Click a month in the chart, or a name in a table."""
+    component_id, prop = trigger
+    return client.call(trigger, {(id_key(component_id), prop): value, **overview_values(**choices)},
+                       status=200 if value else 204)
+
+
+def bars(out):
+    return [trace for trace in out["ov-chart"]["figure"]["data"] if trace["type"] == "bar"]
 
 
 def cashback(client, preset, groceries=None, other=None, rates=(3, 0.5, 0), **period):
@@ -186,7 +204,28 @@ def cashback(client, preset, groceries=None, other=None, rates=(3, 0.5, 0), **pe
 
 
 def budget(client, preset, **period):
-    return client.call((period_ids("budget")["preset"], "value"), period_values("budget", preset, **period))
+    """The card spending the budget page fills in for a period."""
+    return client.call((period_ids("budget")["preset"], "value"), period_values("budget", preset, **period),
+                       output="needs-cc.value")
+
+
+def budget_split(client, income=None, needs_cc=None, housing=None, needs_other=None, wants_cc=None,
+                 wants_other=None, savings=None):
+    out = client.call(("budget-income", "value"), {
+        ("budget-income", "value"): income, ("needs-cc", "value"): needs_cc, ("needs-housing", "value"): housing,
+        ("needs-other", "value"): needs_other, ("wants-cc", "value"): wants_cc,
+        ("wants-other", "value"): wants_other, ("savings-input", "value"): savings,
+    }, output="budget-result.children")
+    return out["budget-result"]["children"]
+
+
+def budget_trend(client, preset, income=None, housing=None, needs_other=None, wants_other=None, **period):
+    out = client.call((period_ids("budget")["preset"], "value"), {
+        **period_values("budget", preset, **period),
+        ("budget-income", "value"): income, ("needs-housing", "value"): housing,
+        ("needs-other", "value"): needs_other, ("wants-other", "value"): wants_other,
+    }, output="budget-trend.figure")
+    return out["budget-trend"]["figure"], out["budget-legend"]["children"]
 
 
 # ---------- A new install ----------
@@ -195,11 +234,12 @@ def test_every_page_works_with_no_data(client):
     for path in PAGES:
         assert client.visit(path)
 
-    page = client.visit("/")
-    assert "".join(texts(find_props(page, "review-panel"))) == "No transactions yet. Import a statement to get started."
+    welcome = "No transactions yet. Import a statement to get started."
+    assert "".join(texts(find_props(client.visit("/"), "ov-empty"))) == welcome
+    page = client.visit("/transactions")
+    assert "".join(texts(find_props(page, "review-panel"))) == welcome
     assert grid_rows(page) == []
     assert texts(find_props(client.visit("/import"), "import-card-status")) == [NO_DATA]
-    assert "No transactions yet" in text_of(analysis(client)["monthly-spending-chart"])
 
     page = client.visit("/settings")
     assert "Groceries" in texts(find_props(page, "categories-table"))
@@ -317,10 +357,10 @@ def test_new_merchants_wait_for_review(client):
 
     out = import_files(client, store)
     assert "2 transactions to check. " in message_of(out, "import-result")
-    assert '"href": "/?view=review"' in text_of(out["import-result"])
+    assert '"href": "/transactions?view=review"' in text_of(out["import-result"])
 
     # The link opens the Transactions page on the transactions to review
-    page = client.visit("/", search="?view=review")
+    page = client.visit("/transactions", search="?view=review")
     assert find_props(page, "tx-view")["value"] == "review"
     assert [row["Description"] for row in grid_rows(page)] == [
         "SQ *THE BIRDHOUSE VANCOUVER BC", "KINTSUGI CERAMICS VANCOUVER BC"]
@@ -363,13 +403,13 @@ def test_a_file_with_nothing_to_import(client):
 def test_pages_show_new_data_without_a_restart(client, data_dir):
     load_years(data_dir, 2024, 2025)
 
-    rows = grid_rows(client.visit("/"))
+    rows = grid_rows(client.visit("/transactions"))
     assert len(rows) == 26
     assert set(rows[0]) == {"id", "Date", "Description", "Amount", "Card", "Category", "Necessity", "How", "Why",
                             "Notes", "review"}
     assert (rows[0]["Date"], rows[0]["Card"], rows[0]["How"]) == ("2025-12-15", "BMO CashBack", "Old CSV")
 
-    for path, page in [("/analysis", "analysis"), ("/tools/cashback", "cashback"), ("/tools/50_30_20", "budget")]:
+    for path, page in [("/", "overview"), ("/tools/cashback", "cashback"), ("/tools/50_30_20", "budget")]:
         layout = client.visit(path)
         year = find_props(layout, period_ids(page)["year"])
         assert year["value"] == 2025 and [o["value"] for o in year["options"]] == [2025, 2024]
@@ -396,7 +436,7 @@ def test_reviewing(client, data_dir):
     birdhouse, older_birdhouse = ids["SQ *THE BIRDHOUSE VANCOUVER BC"]
     [kintsugi] = ids["KINTSUGI CERAMICS VANCOUVER BC"]
 
-    page = client.visit("/")
+    page = client.visit("/transactions")
     panel = find_props(page, "review-panel")
     assert "To review · 6" in texts(panel)
     assert text_of(panel).count("mt-review-item") == 5
@@ -443,7 +483,7 @@ def test_reviewing(client, data_dir):
     # The categorizer's unsure guesses can be accepted all at once
     [zorbas] = ids["ZORBAS BAKERY"]
     repo.set_category([zorbas], "Groceries", source="model", confidence=0.6, reason="Similar to SAVE ON FOODS")
-    panel = find_props(client.visit("/"), "review-panel")
+    panel = find_props(client.visit("/transactions"), "review-panel")
     assert "Accept the 1 suggested category" in texts(panel)
     out = client.call(("review-accept-all", "n_clicks"), {("review-accept-all", "n_clicks"): 1, **page_state()})
     assert message_of(out, "tx-message") == ["Accepted 1 suggested category."]
@@ -652,31 +692,112 @@ def test_too_little_history_for_a_backtest(client, data_dir):
     assert texts(out["backtest-result"]["children"])[0].startswith("Not enough history yet")
 
 
-# ---------- Analysis and the tools ----------
+# ---------- The Overview and the tools ----------
 
-def test_analysis_counts_empty_months_and_keeps_colors(client, data_dir):
-    load_years(data_dir, 2025, extra=[["2025-05-05", 5.0, "MYSTERY", "bmo_cashback", "Uncategorized", "Unknown"]])
+MYSTERY = ["2025-05-05", 5.0, "MYSTERY", "bmo_cashback", "Uncategorized", "Unknown"]
 
-    out = analysis(client)
-    lines = out["monthly-spending-chart"]["figure"]["data"]
-    assert [line["name"] for line in lines] == ["Groceries", "Travel", "Uncategorized"]
-    travel = lines[1]
-    assert values(travel["y"]).count(0) == 11 and len(values(travel["y"])) == 12, "months without travel are $0"
-    assert travel["line"]["color"] == db.CATEGORY_PALETTE["Travel"]
-    assert lines[2]["line"]["color"] == NEUTRAL
 
-    bars = {bar["name"]: bar for bar in out["average-monthly-spending-bar-chart"]["figure"]["data"]}
-    assert values(bars["Travel"]["y"]) == [pytest.approx(100.0)]
+def test_overview(client, data_dir):
+    load_years(data_dir, 2025, extra=[MYSTERY])
 
-    out = analysis(client, grouping="Card")
-    assert [line["name"] for line in out["monthly-spending-chart"]["figure"]["data"]] == ["BMO CashBack", "Scotia Scene"]
-    out = analysis(client, grouping="Necessity")
-    assert [line["name"] for line in out["monthly-spending-chart"]["figure"]["data"]] == ["Needs", "Wants", "Unknown"]
+    out = overview(client)
+    assert out["ov-subtitle"]["children"] == "January 2025 – December 2025 · 2 cards · 14 transactions"
 
-    assert "No transactions in this period." in text_of(analysis(client, "by_year", year=2019)["monthly-spending-chart"])
-    for preset in ["last12", "by_year", "custom"]:
-        for grouping in ["Card", "Category", "Necessity"]:
-            analysis(client, preset, grouping, year=2025, start="2025-02-01", end="2025-09-30")
+    # Stacked columns, needs at the bottom. A month with nothing in a series draws nothing there.
+    series = bars(out)
+    assert [bar["name"] for bar in series] == ["Groceries", "Travel", "Uncategorized"]
+    assert values(series[1]["y"]) == [None] * 6 + [1200.0] + [None] * 5
+    assert series[1]["marker"]["color"] == db.CATEGORY_PALETTE["Travel"]
+    assert series[2]["marker"]["color"] == NEUTRAL
+    # The data stops on December 15, so December isn't complete: it's drawn lighter and left out of the average
+    assert values(series[0]["marker"]["opacity"]) == [1.0] * 11 + [0.45]
+    assert out["ov-chart-note"]["children"] == (
+        "Click a month to list its transactions. The lighter column is a month your data doesn't cover "
+        "in full yet: it runs to Dec 15, 2025.")
+    [average] = out["ov-chart"]["figure"]["layout"]["shapes"]
+    assert average["y0"] == pytest.approx(2305 / 11), "January to November, $0 months counted too"
+    assert texts(out["ov-legend"]["children"]) == ["Groceries", "Travel", "Uncategorized", "Average $210"]
+    assert [trace["name"] for trace in out["ov-chart"]["figure"]["data"][3:]] == ["Total", "Average"], "in the hover list"
+
+    tiles = [texts(tile) for tile in out["ov-tiles"]["children"]]
+    assert tiles == [
+        ["Spent in November 2025", "$100", "52% below your monthly average"],
+        ["Monthly average", "$210", "Jan 2025 – Nov 2025, 11 months"],
+        ["Needs and wants", "50% · 50%", "Needs $1,200 · Wants $1,200", "Plus $5 not sorted yet"],
+        ["To review", "1", "Review them"],
+    ]
+    assert '"href": "/transactions?view=review"' in text_of(out["ov-tiles"])
+
+    assert texts(out["ov-groups"]["children"]) == [
+        "By category", "Category", "Avg / month", "Nov 2025", "vs average",
+        "Groceries", "$100", "$100", "0%",
+        "Travel", "$109", "$0", "none",
+        "Uncategorized", "$0", "$0", "none",
+        "Total", "$210", "$100", "−52%",
+    ]
+    assert texts(out["ov-merchants"]["children"]) == [
+        "Top merchants, Jan 2025 – Dec 2025", "Merchant", "Purchases", "Total",
+        "Air Canada", "Travel", "1", "$1,200",
+        "Save On Foods", "Groceries", "12", "$1,200",
+        "Mystery", "Uncategorized", "1", "$5",
+    ]
+
+    # Grouped by card or by need/want: names, not ids, and the needs/wants colors
+    assert [bar["name"] for bar in bars(overview(client, group="Card"))] == ["BMO CashBack", "Scotia Scene"]
+    out = overview(client, group="Necessity")
+    assert [(bar["name"], bar["marker"]["color"]) for bar in bars(out)] == [
+        ("Needs", NEEDS_COLOR), ("Wants", WANTS_COLOR), ("Not sorted", NOT_SORTED_COLOR)]
+    assert texts(out["ov-groups"]["children"])[:2] == ["Needs and wants", "Need or want"]
+
+    # The filters narrow everything on the page
+    out = overview(client, card="scotia_scene")
+    assert [bar["name"] for bar in bars(out)] == ["Travel"]
+    assert out["ov-subtitle"]["children"].endswith("1 card · 1 transaction")
+    out = overview(client, category="Needs")
+    assert [bar["name"] for bar in bars(out)] == ["Groceries"]
+    assert texts(out["ov-tiles"]["children"][2])[:2] == ["Needs and wants", "100% · 0%"]
+    out = overview(client, year=2019)
+    assert out["ov-subtitle"]["children"] == "No transactions match these filters."
+    for preset in ["all", "last12", "custom"]:
+        for group in ["Card", "Category", "Necessity"]:
+            overview(client, preset=preset, group=group, start="2025-02-01", end="2025-09-30")
+
+
+def test_overview_lists_the_transactions_behind_a_number(client, data_dir):
+    load_years(data_dir, 2025, extra=[MYSTERY])
+
+    # A month in the chart
+    out = drill(client, ("ov-chart", "clickData"), {"points": [{"x": "2025-07-01", "curveNumber": 0}]})
+    assert out["ov-detail"]["is_open"] is True
+    assert out["ov-detail-title"]["children"] == "July 2025"
+    body = out["ov-detail-body"]["children"]
+    assert texts(body)[0] == "2 transactions · $1,300.00"
+    assert texts(body)[6:11] == ["Jul 15, 2025", "Save On Foods", "BMO CashBack", "Groceries", "$100.00"]
+    assert '"href": "/transactions?q=2025-07"' in text_of(body)
+
+    # A row of the table under the chart, or a merchant
+    out = drill(client, ({"type": "ov-drill", "kind": "group", "value": "Travel"}, "n_clicks"))
+    assert out["ov-detail-title"]["children"] == "Travel · Jan 2025 – Dec 2025"
+    assert texts(out["ov-detail-body"]["children"])[0] == "1 transaction · $1,200.00"
+    out = drill(client, ({"type": "ov-drill", "kind": "merchant", "value": "SAVE ON FOODS"}, "n_clicks"))
+    assert out["ov-detail-title"]["children"] == "Save On Foods · Jan 2025 – Dec 2025"
+    assert texts(out["ov-detail-body"]["children"])[0] == "12 transactions · $1,200.00"
+    assert '"href": "/transactions?q=SAVE+ON+FOODS"' in text_of(out["ov-detail-body"])
+    out = drill(client, ({"type": "ov-drill", "kind": "group", "value": "scotia_scene"}, "n_clicks"), group="Card")
+    assert out["ov-detail-title"]["children"] == "Scotia Scene · Jan 2025 – Dec 2025"
+    assert "q=Scotia+Scene" in text_of(out["ov-detail-body"])
+
+    # Redrawing a table clicks nothing
+    drill(client, ({"type": "ov-drill", "kind": "group", "value": "Travel"}, "n_clicks"), value=None)
+
+    # The search link opens Transactions with the search filled in
+    page = client.visit("/transactions", search="?q=SAVE+ON+FOODS")
+    assert find_props(page, "tx-search")["value"] == "SAVE ON FOODS"
+    assert find_props(page, "tx-grid")["dashGridOptions"]["quickFilterText"] == "SAVE ON FOODS"
+
+    # Old links to the Analysis page land on the Overview
+    response = client.http.get("/analysis")
+    assert response.status_code in (301, 302, 308) and response.headers["Location"].endswith("/")
 
 
 def test_period_filter_shows_the_inputs_a_preset_needs():
@@ -708,24 +829,52 @@ def test_budget(client, data_dir):
     assert out["needs-cc"]["value"] == pytest.approx(100.0)
     assert out["wants-cc"]["value"] == pytest.approx(100.0)
     assert out["needs-cc"]["disabled"] is True
-
     out = budget(client, MANUAL)
     assert "value" not in out["needs-cc"] and out["needs-cc"]["disabled"] is False
 
-    out = client.call(("savings-input", "value"), {
-        ("needs-cc", "value"): 100, ("needs-housing", "value"): 400,
-        ("wants-cc", "value"): 300, ("savings-input", "value"): 200,
-    })
-    assert "50.0% of the total" in text_of(out["needs-performance"])
-    assert "On the 50% target" in text_of(out["needs-performance"])
-    assert "30.0% of the total" in text_of(out["wants-performance"])
-    assert "20.0% of the total" in text_of(out["savings-performance"])
-    assert out["budget-pie-chart"]["figure"]["data"][0]["marker"]["colors"] == list(BUDGET_COLORS.values())
+    # Shares of take-home pay; savings is what's left unless you enter it
+    result = budget_split(client, income=5000, needs_cc=1000, housing=1500, wants_cc=1000)
+    assert texts(result) == [
+        "Out of $5,000 a month in take-home pay, savings is what's left after needs and wants.",
+        "Needs", "$2,500", " · 50%", "On the 50% target",
+        "Wants", "$1,000", " · 20%", "10 points under the 30% target",
+        "Savings", "$1,500", " · 30%", "10 points over the 20% target",
+        "The tick on each bar marks its target.",
+    ]
+    assert text_of(result).count("mt-meter-note mt-good") == 2
+    result = budget_split(client, income=5000, needs_cc=1000, housing=1500, wants_cc=1000, savings=500)
+    assert texts(result)[0] == "Out of $5,000 a month in take-home pay."
+    assert texts(result)[9:13] == ["Savings", "$500", " · 10%", "10 points under the 20% target"]
 
-    # A part with nothing in it isn't drawn as an empty slice
-    out = client.call(("savings-input", "value"), {("needs-cc", "value"): 100, ("wants-cc", "value"): 300})
-    assert list(out["budget-pie-chart"]["figure"]["data"][0]["labels"]) == ["Needs", "Wants"]
-    assert "0.0% of the total" in text_of(out["savings-performance"])
+    # Spending more than you take home
+    result = budget_split(client, income=2000, needs_cc=2500)
+    assert "Spending is $500 more than your pay" in texts(result)
+    assert '"width": "0.0%"' in text_of(result) and '"width": "100.0%"' in text_of(result)
 
-    out = client.call(("savings-input", "value"), {})
-    assert "Enter your monthly amounts" in text_of(out["budget-pie-chart"])
+    # Without your pay, the parts are compared with their total
+    result = budget_split(client, needs_cc=500, wants_cc=300, savings=200)
+    assert texts(result)[0].startswith("Out of $1,000 a month in needs, wants and savings together.")
+    assert texts(result)[1:5] == ["Needs", "$500", " · 50%", "On the 50% target"]
+    assert texts(budget_split(client)) == ["Enter your take-home pay to see how it splits."]
+
+    # Month by month: card spending plus the amounts typed in, against take-home pay
+    figure, legend = budget_trend(client, "by_year", year=2025, income=3000, housing=1000)
+    needs, wants = [trace for trace in figure["data"] if trace["type"] == "bar"]
+    assert values(needs["y"]) == [1100.0] * 12 and needs["marker"]["color"] == NEEDS_COLOR
+    assert values(wants["y"]) == [None] * 6 + [1200.0] + [None] * 5 and wants["marker"]["color"] == WANTS_COLOR
+    assert texts(legend) == ["Needs", "Wants", "Take-home pay $3,000"]
+    figure, legend = budget_trend(client, MANUAL)
+    assert "Pick a period" in text_of(figure) and legend == []
+
+
+def test_budget_remembers_what_you_typed(client):
+    typed = {"budget-income": 5000, "needs-housing": 1500, "needs-other": None, "wants-other": None,
+             "savings-input": None}
+    out = client.call(("budget-income", "value"), {(k, "value"): v for k, v in typed.items()},
+                      output="budget-saved.data")
+    assert out == {"budget-saved": {"data": typed}}, "saved, and the boxes left alone"
+
+    # The next visit fills them in again
+    out = client.call(("budget-saved", "data"), {("budget-saved", "data"): typed}, output="budget-saved.data")
+    assert "budget-saved" not in out
+    assert {k: out[k]["value"] for k in typed} == typed

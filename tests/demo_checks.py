@@ -20,7 +20,7 @@ from config import settings  # noqa: E402
 from core import categorize, importer, repo  # noqa: E402
 from support import BMO_CSV, DashClient, data_url, find_props, id_key, texts  # noqa: E402
 
-PAGES = ["/", "/import", "/settings", "/analysis", "/tools/cashback", "/tools/50_30_20"]
+PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cashback", "/tools/50_30_20"]
 
 
 def refused(change):
@@ -35,7 +35,7 @@ def check_controls_are_off(client):
     page = client.visit("/import")
     assert find_props(page, "import-upload")["disabled"] is True
 
-    page = client.visit("/")
+    page = client.visit("/transactions")
     for component_id in ("bulk-category", "bulk-apply", "details-open"):
         assert find_props(page, component_id)["disabled"] is True, component_id
     columns = {c["field"]: c for c in find_props(page, "tx-grid")["columnDefs"]}
@@ -126,12 +126,17 @@ def main():
     # Every page works, with the demo data
     for path in PAGES:
         assert client.visit(path), path
-    preset = id_key(period_ids("analysis")["preset"])
-    out = client.call((preset, "value"), {
-        (preset, "value"): "all",
-        ("grouping-dropdown", "value"): "Category",
+
+    # The Overview opens on a period that has data, even when the demo data is old
+    page = client.visit("/")
+    preset = find_props(page, period_ids("overview")["preset"])["value"]
+    assert find_props(page, "ov-subtitle") is not None
+    out = client.call((period_ids("overview")["preset"], "value"), {
+        (id_key(period_ids("overview")["preset"]), "value"): preset,
+        ("ov-card", "value"): "all", ("ov-category", "value"): "all", ("ov-group", "value"): "Category",
     })
-    assert len(out["monthly-spending-chart"]["figure"]["data"]) > 1
+    bars = [trace for trace in out["ov-chart"]["figure"]["data"] if trace["type"] == "bar"]
+    assert len(bars) > 1 and "transactions" in out["ov-subtitle"]["children"]
 
     # The backtest only reads, so it runs in the demo too
     out = client.call(("backtest-run", "n_clicks"), {("backtest-run", "n_clicks"): 1})

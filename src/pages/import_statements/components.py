@@ -160,7 +160,7 @@ def import_result(result, review_count):
     if result["added"] and review_count:
         lines.append(html.Div([
             f"{_plural(review_count, 'transaction')} to check. ",
-            dcc.Link("Review them", href="/?view=review"),
+            dcc.Link("Review them", href="/transactions?view=review"),
         ]))
     color = "success" if result["added"] else "secondary"
     return dbc.Alert(lines, color=color, className="mb-2")

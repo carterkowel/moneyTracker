@@ -2,15 +2,12 @@ from dash import Input, Output, State, callback, html, no_update
 
 from components.period_filter import MANUAL, period_ids
 from core import repo
+from core.fmt import money
 from core.periods import filter_period, monthly_average
 from utils import load_credit_cards
 
 CREDIT_CARDS = load_credit_cards()
 PERIOD = period_ids("cashback")
-
-
-def money(amount):
-    return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
 
 
 def annual_spending(preset, year=None, start=None, end=None):

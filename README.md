@@ -17,6 +17,17 @@ It allows you to upload your credit card statements, categorize transactions, ex
 
 ## Features
 
+### Overview
+The home page. One row of filters (period, cards, categories, and what to group by) applies to everything on it.
+- **The figures across the top:** what you spent in the latest complete month against your monthly average, the average itself, how your spending splits between needs and wants, and how many transactions are waiting for review.
+- **Monthly spending:** a column for each month, stacked by category (needs at the bottom, wants on top), by need or want, or by card, with your average as a dashed line. Hover a month for its breakdown, or click it to list its transactions.
+- **By category:** each category's average month, its latest month, and the change between them. Click a name to list its transactions.
+- **Top merchants** for the period, by how much you spent.
+- A month with no spending counts as $0 in every average. Averages leave out months that aren't complete: the current month, and the month your data stops in, unless it stops in that month's last week (a statement you haven't imported yet would otherwise look like a cheap month). Those months are drawn lighter.
+- Each category keeps its color in every chart, and cards are shown by name.
+
+---
+
 ### Import
 - Drag-and-drop or upload your statements (see [Supported statements](#supported-statements)).
 - For each file it shows the card, the dates, how many transactions are new, and, for a PDF, whether they add up to the statement's subtotal.
@@ -29,22 +40,12 @@ It allows you to upload your credit card statements, categorize transactions, ex
 ---
 
 ### Transactions
-The home page for now.
 - **To review** lists the transactions the categorizer wasn't sure about, with its suggestions as buttons. Tick "Also the other ones from …" to set a merchant's other transactions too, or "Always use it for …" to make a rule.
 - **Accept the suggested categories** confirms all its guesses at once.
 - A table of every transaction, with search, filters and sorting. Click a category or a note to change it, tick several transactions to set one category for all of them, or use **Edit details** for the date and amount.
 - Every change is saved right away, with an **Undo**. Each category you set teaches the categorizer.
 - **Export CSV** downloads all your transactions.
-
----
-
-### Analysis
-- Explore your stored spending data interactively.
-- Adjust the timeline (all data, the last 12 full months, a single year, or a custom range).
-- Group spending by **category**, **necessity (needs vs wants)**, or **credit card**. Each category keeps its color on every chart.
-- Visualize:
-  - **Monthly spending trends** (line and bar plots).
-  - **Average monthly spending** by category. A month with no spending in a category counts as $0.
+- The Overview's lists link here with the search box filled in, so you can change what you found.
 
 ---
 
@@ -58,12 +59,12 @@ The home page for now.
 
 ---
 
-### Tools / 50-30-20 Budgeting
-- Simple tool that compares your spending habits against the **50/30/20 rule**:
-  - **50% Needs**
-  - **30% Wants**
-  - **20% Savings**
-- Provides real-time feedback on whether you’re meeting the targets.
+### Tools / Budget (50/30/20)
+- Compares your month with the **50/30/20 rule**: 50% of your take-home pay on needs, 30% on wants, 20% saved.
+- Card spending on needs and wants comes from your data, as an average month over the period you pick. Add housing and other costs, or enter all your own numbers.
+- Savings is what's left of your pay, unless you enter it.
+- A bar for each part shows its share of your pay against its target, and a chart shows needs and wants month by month against your take-home pay.
+- What you type is remembered in your browser, not on the server.
 
 ---
 

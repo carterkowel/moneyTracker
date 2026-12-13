@@ -1,6 +1,6 @@
 """
-Date ranges and monthly totals shared by the Analysis, Cashback and
-50/30/20 pages, so every page averages spending the same way.
+Date ranges and monthly totals shared by the Overview, Cashback and
+budget pages, so every page averages spending the same way.
 """
 import pandas as pd
 

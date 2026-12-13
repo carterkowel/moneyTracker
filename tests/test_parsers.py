@@ -29,7 +29,7 @@ def test_scotia_csv_card_comes_from_the_file_name():
     for name, card in [("Scene_Nov2025.csv", "scotia_scene"), ("MOMENTUM.csv", "scotia_momentum")]:
         statement = parse_statement(SCOTIA_CSV, name)
         assert set(statement.transactions["Card"]) == {card}
-        assert statement.transactions["Amount"].tolist() == [54.32, 18.20, -200.00, -15.00]
+        assert statement.transactions["Amount"].tolist() == [54.32, 18.20, -310.00, -200.00, -15.00]
 
     # Without a hint the card is left for you to choose when importing
     statement = parse_statement(SCOTIA_CSV, "statement.csv")

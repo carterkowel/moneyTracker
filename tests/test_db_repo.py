@@ -278,6 +278,21 @@ def test_editing_the_description_cleans_the_merchant_again(data_dir):
     assert repo.load_transactions()["Merchant"].tolist() == ["MATCHSTICK COFFEE"]
 
 
+def test_merchant_names_are_worked_out_again_when_the_cleaner_changes(data_dir):
+    repo.import_transactions(FILES, transactions([("2025-11-03", 5.0, "SQ *JJ BEAN #23 VANCOUVER BC", "bmo_cashback")]))
+    with db.connect() as conn:
+        conn.execute("UPDATE transactions SET merchant = 'SQ JJ BEAN'")  # as an older cleaner had it
+        db.set_meta(conn, "merchant_cleaner", 1)
+    version = repo.labels_version()
+
+    db.init_db()
+    assert repo.load_transactions()["Merchant"].tolist() == ["JJ BEAN"]
+    assert repo.labels_version() > version, "merchant memory groups by these names, so the categorizer learns again"
+
+    db.init_db()
+    assert repo.labels_version() == version + 1, "nothing to redo the next time the app starts"
+
+
 def test_rows_that_are_gone_are_refused(data_dir):
     with pytest.raises(ValueError, match="Reload the page"):
         repo.update_transactions([{"id": 12345, "Notes": "x"}])

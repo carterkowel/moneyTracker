@@ -232,15 +232,27 @@ def _init_demo():
 
 
 def fill_merchants(conn):
-    """Work out the merchant of every transaction that doesn't have one yet."""
-    rows = conn.execute("SELECT id, description_raw FROM transactions WHERE merchant IS NULL").fetchall()
-    conn.executemany(
-        "UPDATE transactions SET merchant = ? WHERE id = ?",
-        [(merchant.clean(row["description_raw"]), row["id"]) for row in rows],
-    )
-    if rows:
+    """
+    Work out the merchant of every transaction that doesn't have one yet, or
+    of every transaction when the merchant-name cleaner has changed since
+    the names were stored, so old and new transactions from one merchant
+    still match.
+
+    Returns:
+        int: How many merchant names changed.
+    """
+    outdated = get_meta(conn, "merchant_cleaner") != merchant.VERSION
+    rows = conn.execute(
+        "SELECT id, description_raw, merchant FROM transactions" + ("" if outdated else " WHERE merchant IS NULL")
+    ).fetchall()
+    changes = [(name, row["id"]) for row in rows
+               if (name := merchant.clean(row["description_raw"])) != row["merchant"]]
+    conn.executemany("UPDATE transactions SET merchant = ? WHERE id = ?", changes)
+    if outdated:
+        set_meta(conn, "merchant_cleaner", merchant.VERSION)
+    if changes:
         labels_changed(conn)
-    return len(rows)
+    return len(changes)
 
 
 # ---------- Settings kept in the database ----------

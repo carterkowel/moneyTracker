@@ -333,3 +333,268 @@ hr {
 .mt-footer a:hover {
   color: var(--mt-accent);
 }
+
+/* ---------- Overview ---------- */
+
+/* Panels with a heading row: a title on the left, a short note beside it */
+.mt-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.25rem;
+}
+.mt-panel-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+.mt-panel-head .mt-panel-title {
+  margin-bottom: 0;
+}
+.mt-subtle {
+  color: var(--mt-muted);
+  font-size: 0.8125rem;
+}
+/* A chart inside a panel: the panel is the frame */
+.mt-panel .dash-graph {
+  border: 0;
+  border-radius: 0;
+  margin-bottom: 0;
+}
+
+/* The figures across the top */
+.mt-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.mt-tile {
+  flex: 1 1 13.75rem;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  border-radius: var(--mt-radius);
+  padding: 1rem 1.125rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.mt-tile-label {
+  color: var(--mt-muted);
+  font-size: 0.8125rem;
+}
+.mt-tile-value {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.mt-tile-note {
+  color: var(--mt-muted);
+  font-size: 0.8125rem;
+}
+.mt-tile-link {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Good and bad changes: always with a sign, a word or an arrow too */
+.mt-good,
+.mt-tile-note.mt-good,
+.mt-meter-note.mt-good {
+  color: #2D6A35;
+}
+.mt-bad,
+.mt-tile-note.mt-bad,
+.mt-meter-note.mt-bad {
+  color: #A1362A;
+}
+
+/* A thin bar split into parts, e.g. needs and wants */
+.mt-split {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+.mt-split > span {
+  flex-basis: 0;
+}
+.mt-split > span:first-child {
+  border-radius: 999px 0 0 999px;
+}
+.mt-split > span:last-child {
+  border-radius: 0 999px 999px 0;
+}
+.mt-split > span:only-child {
+  border-radius: 999px;
+}
+
+/* Two panels side by side, stacking on narrow screens */
+.mt-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+.mt-columns > .mt-panel {
+  min-width: 0;
+}
+.mt-wide {
+  flex: 3 1 32rem;
+}
+.mt-narrow {
+  flex: 2 1 22rem;
+}
+
+/* Plain tables of figures */
+.mt-table-scroll {
+  overflow-x: auto;
+}
+.mt-data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+}
+.mt-data-table th,
+.mt-data-table td {
+  border-bottom: 1px solid #ECEAE4;
+  font-weight: 400;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: middle;
+}
+.mt-data-table thead th {
+  border-bottom-color: var(--mt-border);
+  color: var(--mt-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.mt-data-table tbody tr:last-child th,
+.mt-data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.mt-data-table tfoot th,
+.mt-data-table tfoot td {
+  border-bottom: 0;
+  border-top: 1px solid var(--mt-border);
+  font-weight: 600;
+}
+.mt-data-table .mt-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* A name in a table that opens its transactions */
+.mt-link-button {
+  background: none;
+  border: 0;
+  color: var(--mt-text);
+  font: inherit;
+  padding: 0;
+  text-align: left;
+}
+.mt-link-button:hover > span:not(.mt-swatch):first-of-type,
+.mt-link-button:hover {
+  color: var(--mt-accent);
+  text-decoration: underline;
+}
+.mt-link-button .mt-subtle {
+  text-decoration: none;
+}
+
+/* ---------- Budget: one bar per bucket, against its target ---------- */
+.mt-meters {
+  display: grid;
+  grid-template-columns: 6rem minmax(8rem, 1fr) auto;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+.mt-meter {
+  display: contents;
+}
+.mt-meter-name {
+  font-weight: 600;
+}
+.mt-meter-track {
+  background: #ECEAE4;
+  border-radius: 999px;
+  height: 8px;
+  position: relative;
+}
+.mt-meter-fill {
+  border-radius: 999px;
+  height: 100%;
+}
+.mt-meter-target {
+  background: var(--mt-text);
+  border-radius: 1px;
+  height: 16px;
+  position: absolute;
+  top: -4px;
+  width: 2px;
+}
+.mt-meter-figure {
+  white-space: nowrap;
+}
+.mt-meter-value {
+  font-weight: 600;
+}
+.mt-meter-note {
+  color: var(--mt-muted);
+  font-size: 0.8125rem;
+  grid-column: 2 / 4;
+  margin: -0.25rem 0 0.5rem;
+}
+
+/* A chart's legend, above it: a swatch per series, a dashed line for the reference */
+.mt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  font-size: 0.8125rem;
+  list-style: none;
+  margin: 0.5rem 0 0.25rem;
+  padding: 0;
+}
+.mt-legend li {
+  align-items: center;
+  display: flex;
+  gap: 0.375rem;
+}
+.mt-key {
+  border-radius: 2px;
+  flex: none;
+  height: 10px;
+  width: 10px;
+}
+.mt-key-line {
+  border-top: 1.5px dashed var(--mt-muted);
+  flex: none;
+  width: 18px;
+}
+
+/* A name with a color swatch: the swatch stays beside the name when it wraps */
+.mt-link-button.mt-keyed {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.5rem;
+}
+.mt-link-button.mt-keyed .mt-swatch {
+  flex: none;
+  margin-right: 0;
+}
+
+@media (max-width: 576px) {
+  .mt-data-table th,
+  .mt-data-table td {
+    padding: 0.5rem 0.375rem;
+  }
+  .mt-panel {
+    padding: 0.75rem;
+  }
+}

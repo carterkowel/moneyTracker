@@ -3,6 +3,7 @@ The chart look: a Plotly template registered as the default, and fixed colors
 for categories, needs/wants and cards, so a series keeps its color however
 the data is filtered.
 """
+import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 
@@ -14,18 +15,31 @@ MUTED = "#5F6670"
 GRID = "#ECEAE4"
 AXIS = "#D9D6CE"
 SURFACE = "#FFFFFF"
-NEUTRAL = "#9A9A9A"  # Uncategorized and Unknown, kept outside the palette
+NEUTRAL = "#9A9A9A"  # Uncategorized, kept outside the palette
+MAX_BAR_PX = 24  # columns stay thin however few months are shown
+TYPICAL_PLOT_PX = 1000  # about how wide a full-width chart's plot area is
 
 # The palette in its fixed order. Neighbours were checked for colour-blind contrast,
 # so series take consecutive slots and are never cycled.
 PALETTE = list(CATEGORY_PALETTE.values())
 
-NECESSITY_COLORS = {"Needs": PALETTE[2], "Wants": PALETTE[3], "Unknown": NEUTRAL}
+# Needs and wants are two steps of the navy accent, so they never look like a
+# category (blue is Transportation, red Restaurants). Checked as a light-to-dark
+# ramp; the dark gray for "not sorted" stays distinct from the light step.
+NEEDS_COLOR = "#1F3A5F"
+WANTS_COLOR = "#7F9CC2"
+NOT_SORTED_COLOR = "#6E6E6E"
+NECESSITY_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Unknown": NOT_SORTED_COLOR}
 NECESSITY_ORDER = ["Needs", "Wants", "Unknown"]
-BUDGET_COLORS = {"Needs": PALETTE[2], "Wants": PALETTE[3], "Savings": PALETTE[4]}  # three neighbouring slots
+BUDGET_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Savings": PALETTE[4]}
+
+# Reference lines (averages, take-home pay) and good or bad changes
+REFERENCE = MUTED
+GOOD = "#2D6A35"
+BAD = "#A1362A"
 CARD_ORDER = ["bmo_cashback", "scotia_momentum", "scotia_scene", "demo_card"]
 
-GRAPH_CONFIG = {"displaylogo": False}  # for dcc.Graph(config=...)
+GRAPH_CONFIG = {"displaylogo": False, "displayModeBar": False}  # for dcc.Graph(config=...)
 
 
 def register():
@@ -55,6 +69,79 @@ def register():
     template.data.bar = [go.Bar(marker=dict(line=dict(width=0)))]
     pio.templates["ledger"] = template
     pio.templates.default = "ledger"
+
+
+def bar_gap(slots):
+    """The gap between columns that keeps them about MAX_BAR_PX wide, but never under 30% of a slot."""
+    return max(0.3, 1 - MAX_BAR_PX * slots / TYPICAL_PLOT_PX)
+
+
+def monthly_columns(totals, by, order, colors, names=None, reference=None, unfinished=(), height=340):
+    """
+    Spending per month as stacked columns, one series per value of `by`,
+    with a dashed reference line if given (an average, or take-home pay).
+
+    Hovering a month lists every series in it, its total and the reference.
+    A month with nothing in a series draws nothing there and isn't listed.
+    The legend is left to the page (components.chart_legend), so it can wrap
+    on a narrow screen without squeezing the chart.
+
+    Args:
+        totals (pd.DataFrame): From periods.monthly_totals(..., by=by): Month, `by` and Amount.
+        by (str): The column the series come from.
+        order (list): The series, bottom of the stack first.
+        colors (dict): Series -> color.
+        names (dict): Series -> the name to show, where it differs.
+        reference (tuple): (label, amount) for the dashed line.
+        unfinished: Months that aren't complete (pd.Period or timestamps), drawn lighter.
+        height (int): In pixels.
+    """
+    names = names or {}
+    months = sorted(totals["Month"].unique())
+    lighter = {pd.Period(month, freq="M") for month in unfinished}
+    opacity = [0.45 if pd.Period(month, freq="M") in lighter else 1.0 for month in months]
+
+    fig = go.Figure()
+    for value in order:
+        series = totals[totals[by] == value].groupby("Month")["Amount"].sum().reindex(months, fill_value=0.0)
+        fig.add_bar(
+            x=months,
+            y=[amount if amount != 0 else None for amount in series],
+            name=names.get(value, value),
+            customdata=[value] * len(months),
+            marker=dict(color=colors[value], opacity=opacity, line=dict(color=SURFACE, width=2)),
+            hovertemplate="<b>%{y:$,.0f}</b>  %{fullData.name}<extra></extra>",
+        )
+
+    # The month's total, for the hover list only
+    total = totals.groupby("Month")["Amount"].sum().reindex(months, fill_value=0.0)
+    fig.add_scatter(
+        x=months, y=total, name="Total", mode="markers", showlegend=False,
+        marker=dict(size=1, color="rgba(0,0,0,0)"),
+        hovertemplate="<b>%{y:$,.0f}</b>  Total<extra></extra>",
+    )
+
+    if reference is not None:
+        label, amount = reference
+        fig.add_hline(y=amount, layer="above", line=dict(color=REFERENCE, width=1.5, dash="6px,4px"))
+        fig.add_scatter(
+            x=months, y=[amount] * len(months), name=label, mode="markers", showlegend=False,
+            marker=dict(size=1, color="rgba(0,0,0,0)"),
+            hovertemplate="<b>%{y:$,.0f}</b>  %{fullData.name}<extra></extra>",
+        )
+
+    fig.update_layout(
+        height=height,
+        barmode="relative",  # refunds larger than the month's spending go below zero
+        barcornerradius=4,
+        bargap=bar_gap(len(months)),
+        hovermode="x unified",
+        margin=dict(l=56, r=16, t=16, b=40),
+        showlegend=False,
+        xaxis=dict(showspikes=False, hoverformat="%B %Y", dtick="M1" if len(months) <= 18 else None),
+        yaxis=dict(tickprefix="$", tickformat=",.0f", rangemode="tozero"),
+    )
+    return fig
 
 
 def empty_figure(message, height=320):

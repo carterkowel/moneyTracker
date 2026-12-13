@@ -213,12 +213,16 @@ BMO_CSV_EMPTY = (
     "Item #,Card #,Transaction Date,Posting Date,Transaction Amount,Description\n"
 ).encode()
 
+# Laid out like Scotia online banking's export: a byte-order mark, the filter
+# used on the first row, and card payments as "scotiabank transit" credits
 SCOTIA_CSV = (
-    "Date,Description,Amount\n"
-    "2025-11-03,LOBLAWS 1234,54.32\n"
-    "2025-11-04,UBER CANADA/UBERTRIP,18.20\n"
-    "2025-11-20,PAYMENT FROM - *****12*3456,-200.00\n"
-    "2025-11-22,AMAZON.CA REFUND,-15.00\n"
+    "﻿Filter,Date,Description,Sub-description,Status,Type of Transaction,Amount\n"
+    '"All available transactions (up to 2 years), From date=2025-01-01","2025-11-03","LOBLAWS 1234",'
+    '"Vancouver Bc (Apple Pay)","posted","Debit","54.32"\n'
+    '"","2025-11-04","UBER CANADA/UBERTRIP","Toronto On","posted","Debit","18.20"\n'
+    '"","2025-11-16","SCOTIABANK TRANSIT","Vancouver Bc","posted","Credit","-310.00"\n'
+    '"","2025-11-20","PAYMENT FROM - *****12*3456","","posted","Credit","-200.00"\n'
+    '"","2025-11-22","AMAZON.CA REFUND","Amazon.ca On","posted","Credit","-15.00"\n'
 ).encode()
 
 # Current BMO layout: subtotal 58.17 = 45.67 + 12.50

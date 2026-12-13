@@ -14,16 +14,16 @@ navbar = dbc.Navbar(
             dbc.Collapse(
                 dbc.Nav(
                     [
-                        _link("Transactions", "/"),
+                        _link("Overview", "/"),
+                        _link("Transactions", "/transactions"),
                         _link("Import", "/import"),
-                        _link("Analysis", "/analysis"),
                         dbc.DropdownMenu(
                             label="Tools",
                             nav=True,
                             in_navbar=True,
                             children=[
-                                dbc.DropdownMenuItem("Cashback Calculator", href="/tools/cashback"),
-                                dbc.DropdownMenuItem("50/30/20 Budgeting", href="/tools/50_30_20"),
+                                dbc.DropdownMenuItem("Cashback calculator", href="/tools/cashback"),
+                                dbc.DropdownMenuItem("Budget (50/30/20)", href="/tools/50_30_20"),
                             ],
                         ),
                         _link("Settings", "/settings"),

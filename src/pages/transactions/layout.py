@@ -9,15 +9,18 @@ from .components import REVIEW_PAGE, VIEWS, details_dialog, transactions_grid
 from .callbacks import review_section, view_rows
 from . import callbacks  # noqa: F401 (registers this page's callbacks)
 
-# The home page until Phase 3's Overview takes "/"
-dash.register_page(__name__, path="/", title="Transactions", order=0)
+dash.register_page(__name__, path="/transactions", title="Transactions", order=1)
 
 HIDDEN = {"display": "none"}
 
 
-def layout(view=None, **kwargs):
-    """Built on every visit, so the page always shows the latest data. ?view=review opens the review list."""
+def layout(view=None, q=None, **kwargs):
+    """
+    Built on every visit, so the page always shows the latest data.
+    ?view=review opens the review list; ?q=... fills in the search box.
+    """
     view = view if view in {v["value"] for v in VIEWS} else "all"
+    search = q if isinstance(q, str) else ""
     editable = not settings.DEMO_MODE
     df = repo.load_transactions()
 
@@ -42,7 +45,8 @@ def layout(view=None, **kwargs):
         ], className="mt-status"),
 
         html.Div([
-            html.Div(dbc.Input(id="tx-search", type="search", placeholder="Search", debounce=True),
+            html.Div(dbc.Input(id="tx-search", type="search", placeholder="Search", value=search,
+                               debounce=True),
                      className="mt-search"),
             dcc.Dropdown(id="tx-view", options=VIEWS, value=view, clearable=False, className="mt-field-wide"),
             html.Div(className="flex-grow-1"),
@@ -53,7 +57,7 @@ def layout(view=None, **kwargs):
             dbc.Button("Edit details", id="details-open", color="secondary", outline=True, disabled=not editable),
         ], className="mt-filter-row mt-toolbar"),
 
-        transactions_grid(view_rows(df, view), repo.category_names(), editable),
+        transactions_grid(view_rows(df, view), repo.category_names(), editable, search),
         html.P("Click a category or a note to change it. Tick transactions to set a category for all of them.",
                className="small text-secondary mt-2") if editable else None,
 

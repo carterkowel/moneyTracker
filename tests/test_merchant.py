@@ -34,6 +34,25 @@ from core import merchant
     ("NETFLIX.COM", "NETFLIX.COM"),
     # Accents and lowercase
     ("Café Artigiano", "CAFE ARTIGIANO"),
+    # Purchases in another currency, as BMO prints them
+    ("USD 12.50@1.3650 UBER TRIP 8005928996 CA", "UBER TRIP"),
+    ("EUR7.25@1.3406 UBER *LIME HELP.UBER.C Amsterdam NLD", "UBER LIME"),
+    # Processors as Scotiabank prints them, without a star
+    ("ls blue fern cafe", "BLUE FERN CAFE"),
+    ("tst-copper kettle bistro", "COPPER KETTLE BISTRO"),
+    ("dd/doordashpizzaplace", "DOORDASHPIZZAPLACE"),
+    # Store numbers in front, or glued to the name
+    ("#412 sport chek", "SPORT CHEK"),
+    ("# 412 sport chek", "SPORT CHEK"),
+    ("SQ *#5990 HARBOUR POKE Vancouver BC", "HARBOUR POKE"),
+    ("SHOPPERSDRUGMART1234 VANCOUVER BC", "SHOPPERSDRUGMART"),
+    ("CAMPUS FOOD-12345 BURNABY BC", "CAMPUS FOOD"),
+    # ...but a number that's part of the name stays
+    ("12th street noodle", "12TH STREET NOODLE"),
+    ("cafe88", "CAFE88"),
+    # "STORE" goes only when a store number follows it
+    ("your dollar store", "YOUR DOLLAR STORE"),
+    ("A&W STORE# 0751 VANCOUVER BC", "A&W"),
 ])
 def test_clean(description, name):
     assert merchant.clean(description) == name
