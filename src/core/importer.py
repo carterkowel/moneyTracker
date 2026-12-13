@@ -18,7 +18,7 @@ import pandas as pd
 
 from config import settings
 from core import categorize, repo
-from core.parsers import CARD_NAMES, ParsedStatement, StatementError, parse_statement, scotia_csv
+from core.parsers import CARD_NAMES, ParsedStatement, StatementError, demobank_csv, parse_statement, scotia_csv
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # per file; real statements are well under 1 MB
 SCOTIA_CARD_SETTING = "scotia_csv_card"  # the card last chosen for a Scotia CSV
@@ -220,8 +220,22 @@ def _iso(day):
     return None if day is None or pd.isna(day) else f"{day:%Y-%m-%d}"
 
 
+def _true_categories(upload):
+    """For a Demo Bank statement, the category each transaction was made with; otherwise None."""
+    statement = upload.statement
+    if statement.format_name != demobank_csv.FORMAT or statement.period_start is None:
+        return None
+    from core.demo import bank
+    start, through = statement.period_start.date(), statement.period_end.date()
+    return bank.true_categories(statement.card, bank.Period(start, through, through))
+
+
 def to_store(uploads):
-    """The read files as JSON-safe data for a dcc.Store, until the user imports them."""
+    """
+    The read files as JSON-safe data for a dcc.Store, until the user imports
+    them. A Demo Bank statement's transactions carry their true category
+    (Truth), so the preview can say how many the categorizer got right.
+    """
     files = []
     for u in uploads:
         summary = summarize(u)
@@ -232,9 +246,13 @@ def to_store(uploads):
                       "period_start": _iso(u.statement.period_start), "period_end": _iso(u.statement.period_end)})
     rows = []
     for index, upload in enumerate(uploads):
+        truth = _true_categories(upload)
         for row in upload.kept.itertuples():
-            rows.append({"Date": f"{row.Date:%Y-%m-%d}", "Amount": float(row.Amount),
-                         "Description": row.Description, "Card": row.Card, "File": index})
+            item = {"Date": f"{row.Date:%Y-%m-%d}", "Amount": float(row.Amount),
+                    "Description": row.Description, "Card": row.Card, "File": index}
+            if truth is not None:
+                item["Truth"] = truth.get((item["Date"], row.Description, int(round(row.Amount * 100))))
+            rows.append(item)
     return {"files": files, "transactions": rows}
 
 
@@ -263,7 +281,7 @@ def set_card(data, file_index, card):
         raise ValueError("Choose one of the cards offered.")
     files[file_index].update(card=card, card_from="you")
     rows = [dict(row, Card=card) if row["File"] == file_index else row for row in data["transactions"]]
-    if not settings.DEMO_MODE:
+    if repo.writable():
         repo.set_setting(SCOTIA_CARD_SETTING, card)
     return {**data, "files": files, "transactions": rows}
 
@@ -288,7 +306,7 @@ def prepare(data):
     rows = []
     for (row, is_duplicate, (_, guess)) in zip(data["transactions"], duplicate, columns.iterrows()):
         rows.append({
-            **{k: row[k] for k in ("Date", "Amount", "Description", "Card", "File")},
+            **{k: row[k] for k in ("Date", "Amount", "Description", "Card", "File", "Truth") if k in row},
             "Duplicate": bool(is_duplicate),
             "Category": guess["Category"],
             "Source": guess["Source"],
@@ -310,7 +328,7 @@ def to_import(data):
     which checks for duplicates again as it imports.
     """
     files, df = from_store(data)
-    return files, df.drop(columns=[c for c in ("Duplicate", "Suggestions") if c in df])
+    return files, df.drop(columns=[c for c in ("Duplicate", "Suggestions", "Truth") if c in df])
 
 
 def describe_import(result):

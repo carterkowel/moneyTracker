@@ -2,26 +2,27 @@
 The Settings page: categories, rules, and the categorizer's threshold and
 backtest.
 
-Every callback that changes data refuses in demo mode on the server too,
-since a request can be made without the page. The backtest only reads, so
-it runs in the demo as well; its result is kept per version of the data,
-so running it again is free.
+Every callback that changes data checks on the server that changes can be
+saved (in the demo, that the visitor has a sandbox), since a request can be
+made without the page. The backtest only reads; its result is kept per
+version of the data, so running it again is free.
 """
 import threading
 
 from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
-from config import settings
 from core import categorize, repo
 from core.categorize import backtest
 from core.parsers import CARD_NAMES, card_label
+from core.parsers.common import DEMO_CARDS
+from core.score import BUDGET_SETTING
 from .components import (
-    backtest_result, categories_table, categorizer_status, color_options, next_color, rules_table,
+    backtest_result, categories_table, categorizer_status, color_options, next_color, rules_table, score_now,
 )
 
 HIDDEN = {"display": "none"}
-_backtests = {}  # (demo mode, database, labels version, threshold) -> result
+_backtests = {}  # (data, labels version, threshold) -> result
 _backtest_lock = threading.Lock()
 
 
@@ -36,27 +37,26 @@ def message(text, ok=True):
 
 def card_choices():
     """Cards a rule can be limited to: the ones the app reads statements for, and any in your data."""
-    known = set(CARD_NAMES) - {"demo_card"}
+    known = set(CARD_NAMES) - set(DEMO_CARDS)
     return sorted(known | set(repo.cards()), key=card_label)
 
 
 def last_backtest():
-    """The last backtest's result, or None. Saved with your data; in the demo, kept in memory."""
-    if settings.DEMO_MODE:
-        with _backtest_lock:
-            return next(iter(_backtests.values()), None)
+    """The last backtest's result, or None. Saved with the data (in the demo, the visitor's sandbox)."""
     return repo.get_setting("last_backtest")
 
 
 def run_backtest():
-    key = (settings.DEMO_MODE, str(settings.DB_PATH), repo.labels_version(), categorize.auto_threshold())
+    key = (*repo.labels_key(), categorize.auto_threshold())
     with _backtest_lock:
-        if key not in _backtests:
-            result = backtest.run()
-            _backtests.clear()
+        result = _backtests.get(key)
+    if key not in _backtests:
+        result = backtest.run()
+        with _backtest_lock:
             _backtests[key] = result
-        result = _backtests[key]
-    if result is not None and not settings.DEMO_MODE:
+            while len(_backtests) > 4:
+                _backtests.pop(next(iter(_backtests)))
+    if result is not None and repo.writable():
         repo.set_setting("last_backtest", result)
     return result
 
@@ -72,7 +72,7 @@ def refresh_outputs():
 
 
 def refreshed():
-    editable = not settings.DEMO_MODE
+    editable = repo.writable()
     return (categories_table(repo.category_usage(), editable), rules_table(repo.rules(), editable),
             repo.category_names(), categorizer_status(categorize.current().summary(), categorize.model_available()))
 
@@ -109,7 +109,7 @@ def _usage(name):
     prevent_initial_call=True,
 )
 def open_category(_edits, _add):
-    if settings.DEMO_MODE or not ctx.triggered_id or not ctx.triggered[0]["value"]:
+    if not repo.writable() or not ctx.triggered_id or not ctx.triggered[0]["value"]:
         raise PreventUpdate  # in the demo, or the table redrawn rather than a click
 
     if ctx.triggered_id == "category-add":
@@ -152,7 +152,7 @@ def close_category(_n_clicks):
     prevent_initial_call=True,
 )
 def save_category(n_clicks, editing, name, necessity, color):
-    if settings.DEMO_MODE or not n_clicks:
+    if not repo.writable() or not n_clicks:
         raise PreventUpdate
     try:
         if editing is None:
@@ -176,7 +176,7 @@ def save_category(n_clicks, editing, name, necessity, color):
     prevent_initial_call=True,
 )
 def ask_merge(n_clicks, editing, into):
-    if settings.DEMO_MODE or not n_clicks or editing is None:
+    if not repo.writable() or not n_clicks or editing is None:
         raise PreventUpdate
     if not into:
         return False, no_update, "Choose the category to merge into."
@@ -198,7 +198,7 @@ def ask_merge(n_clicks, editing, into):
     prevent_initial_call=True,
 )
 def merge_category(submitted, editing, into):
-    if settings.DEMO_MODE or not submitted or editing is None:
+    if not repo.writable() or not submitted or editing is None:
         raise PreventUpdate
     try:
         moved = repo.merge_category(editing, into)
@@ -215,7 +215,7 @@ def merge_category(submitted, editing, into):
     prevent_initial_call=True,
 )
 def ask_delete(n_clicks, editing):
-    if settings.DEMO_MODE or not n_clicks or editing is None:
+    if not repo.writable() or not n_clicks or editing is None:
         raise PreventUpdate
     row, _ = _usage(editing)
     rules = int(row["rules"]) if row is not None else 0
@@ -232,7 +232,7 @@ def ask_delete(n_clicks, editing):
     prevent_initial_call=True,
 )
 def delete_category(submitted, editing):
-    if settings.DEMO_MODE or not submitted or editing is None:
+    if not repo.writable() or not submitted or editing is None:
         raise PreventUpdate
     try:
         deleted = repo.delete_category(editing)
@@ -284,7 +284,7 @@ def preview_rule(pattern, is_regex, card, min_amount, max_amount):
     prevent_initial_call=True,
 )
 def add_rule(n_clicks, pattern, is_regex, category, card, min_amount, max_amount, apply):
-    if settings.DEMO_MODE or not n_clicks:
+    if not repo.writable() or not n_clicks:
         raise PreventUpdate
     if not category:
         return *unchanged(), message("Choose the category the rule sets.", ok=False), no_update
@@ -308,7 +308,7 @@ def add_rule(n_clicks, pattern, is_regex, category, card, min_amount, max_amount
     prevent_initial_call=True,
 )
 def delete_rule(_clicks):
-    if settings.DEMO_MODE or not ctx.triggered_id or not ctx.triggered[0]["value"]:
+    if not repo.writable() or not ctx.triggered_id or not ctx.triggered[0]["value"]:
         raise PreventUpdate
     try:
         repo.delete_rule(ctx.triggered_id["rule"])
@@ -326,7 +326,7 @@ def delete_rule(_clicks):
     prevent_initial_call=True,
 )
 def set_threshold(value):
-    if settings.DEMO_MODE or value is None:
+    if not repo.writable() or value is None:
         raise PreventUpdate
     try:
         repo.set_setting("auto_threshold", float(value))
@@ -346,3 +346,20 @@ def show_backtest(n_clicks):
     if not n_clicks:
         raise PreventUpdate
     return backtest_result(run_backtest(), categorize.auto_threshold())
+
+
+@callback(
+    Output("score-message", "children"),
+    Output("score-now", "children"),
+    Input("score-save", "n_clicks"),
+    State("score-budget", "value"),
+    prevent_initial_call=True,
+)
+def save_budget(n_clicks, budget):
+    if not repo.writable() or not n_clicks:
+        raise PreventUpdate
+    if budget not in (None, "") and (not isinstance(budget, (int, float)) or budget < 0):
+        return message("The budget has to be a positive amount, or empty.", ok=False), no_update
+    repo.set_setting(BUDGET_SETTING, float(budget) if budget else None)
+    text = f"Budget set to ${budget:,.0f} a month." if budget else "Using your average month as the budget."
+    return message(text), score_now(repo.spending_score())

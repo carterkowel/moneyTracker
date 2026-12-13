@@ -2,15 +2,15 @@
 The Import page: read the dropped files, show what's in them, import them,
 and undo the import.
 
-Every callback that changes data refuses in demo mode on the server too,
-since a request can be made without the page.
+Every callback that changes data checks on the server that changes can be
+saved (in the demo, that the visitor has a sandbox), since a request can be
+made without the page.
 """
 from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
 
 from components.card_status import card_status
-from config import settings
 from core import categorize, importer, repo
 from .components import counts, file_summary, import_result, preview
 
@@ -34,7 +34,7 @@ def _problems(messages):
     prevent_initial_call=True,
 )
 def read_files(contents, names):
-    if settings.DEMO_MODE or not contents:
+    if not repo.writable() or not contents:
         raise PreventUpdate
     uploads, problems = importer.read_uploads(contents, names)
     store = importer.prepare(importer.to_store(uploads)) if uploads else None
@@ -72,7 +72,7 @@ def show_files(store):
     prevent_initial_call=True,
 )
 def choose_card(values, store):
-    if settings.DEMO_MODE or not store or not isinstance(ctx.triggered_id, dict):
+    if not repo.writable() or not store or not isinstance(ctx.triggered_id, dict):
         raise PreventUpdate
     index = ctx.triggered_id["file"]
     card = ctx.triggered[0]["value"]
@@ -93,7 +93,7 @@ def choose_card(values, store):
     prevent_initial_call=True,
 )
 def import_files(n_clicks, store):
-    if settings.DEMO_MODE or not n_clicks:
+    if not repo.writable() or not n_clicks:
         raise PreventUpdate
     if not store:
         return (dbc.Alert("Nothing to import. Drop a statement first.", color="secondary"),
@@ -133,7 +133,7 @@ def cancel(n_clicks):
     prevent_initial_call=True,
 )
 def undo_import(n_clicks, batch_id):
-    if settings.DEMO_MODE or not n_clicks or not batch_id:
+    if not repo.writable() or not n_clicks or not batch_id:
         raise PreventUpdate
     try:
         removed = repo.undo_import(batch_id)

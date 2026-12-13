@@ -3,11 +3,9 @@ from dash import dcc, html
 import dash_bootstrap_components as dbc
 
 from components.card_status import card_status
-from components.demo_banner import demo_banner
-from config import settings
 from core import repo
 from .components import drop_zone
-from . import callbacks  # noqa: F401 (registers this page's callbacks)
+from . import callbacks, demo_bank  # noqa: F401 (registers this page's callbacks)
 
 dash.register_page(__name__, path="/import", title="Import", order=1)
 
@@ -20,14 +18,14 @@ def layout(**kwargs):
         dcc.Store(id="import-store"),   # the files read, until they're imported or cancelled
         dcc.Store(id="import-batch"),   # the last import, for undo
 
-        demo_banner("Importing is switched off."),
         html.H1("Import"),
         html.P("Add transactions from your statements. Anything already in your data is skipped.",
                className="text-secondary"),
 
         html.Div(card_status(repo.load_transactions()), id="import-card-status", className="mb-4"),
 
-        drop_zone(disabled=settings.DEMO_MODE),
+        demo_bank.panel(),
+        drop_zone(disabled=not repo.writable()),
         html.Div(id="import-problems", className="mt-2"),
         html.Div(id="import-files", className="mt-3"),
         html.Div(id="import-preview"),

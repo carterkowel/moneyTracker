@@ -4,18 +4,20 @@ import dash_bootstrap_components as dbc
 import pandas as pd
 
 from components.grid import MONEY, grid, how_label
+from config import settings
 from core.importer import MAX_UPLOAD_BYTES, REFUND_HINT, describe_import
 from core.parsers import card_label
 
 
 def drop_zone(disabled):
+    accepts = ("Demo Bank statements" if settings.DEMO_MODE else
+               "BMO or Scotia CSV exports, or BMO PDF statements")
     return dcc.Upload(
         id="import-upload",
         children=html.Div([
             html.Div(["Drop statements here or ",
                       html.Span("choose files", className="link-primary text-decoration-underline")]),
-            html.Div(f"BMO or Scotia CSV exports, or BMO PDF statements, up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MB each",
-                     className="small mt-1"),
+            html.Div(f"{accepts}, up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MB each", className="small mt-1"),
         ]),
         className="mt-dropzone",
         style_active={"borderColor": "#1F3A5F", "borderStyle": "solid", "backgroundColor": "#E8EDF3"},
@@ -149,9 +151,27 @@ def preview(rows, threshold):
     return html.Div([
         html.H4("Preview", className="mt-4"),
         html.P(", ".join(summary) + ".", className="mb-2"),
+        _demo_check(new, needs_review),
         grid("import-preview-grid", table, columns, height="420px" if len(table) > 12 else None,
              rowClassRules={"mt-row-review": "params.data.review"}),
     ])
+
+
+def _demo_check(new, needs_review):
+    """
+    For a Demo Bank statement, how many categories came out right: the demo
+    knows the category it made each transaction with.
+    """
+    known = [r for r in new if r.get("Truth")]
+    if not known:
+        return None
+    auto = [r for r in known if not needs_review(r)]
+    asked = [r for r in known if needs_review(r) and r["Category"]]
+    parts = [f"{sum(r['Category'] == r['Truth'] for r in auto)} of the {len(auto)} labeled automatically are right"]
+    if asked:
+        parts.append(f"{sum(r['Category'] == r['Truth'] for r in asked)} of the {len(asked)} it asks you to check")
+    return html.P(f"How it did, against the categories the demo made this data with: {' and '.join(parts)}.",
+                  className="mt-demo-check small mb-2")
 
 
 def import_result(result, review_count):

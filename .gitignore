@@ -1,13 +1,8 @@
-# Ignore data folder contents, but not demo
-/src/data/*
-!/src/data/demo/
-!/src/data/demo/**
-
 # Personal data, wherever MONEYTRACKER_DATA_DIR puts it
+/src/data/
 *.db
 root.csv
 root.migrated-*.csv
-
 # Real statements used for local testing only; never commit them
 tests/private/
 

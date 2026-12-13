@@ -37,7 +37,7 @@ BUDGET_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Savings": PALETTE[
 REFERENCE = MUTED
 GOOD = "#2D6A35"
 BAD = "#A1362A"
-CARD_ORDER = ["bmo_cashback", "scotia_momentum", "scotia_scene", "demo_card"]
+CARD_ORDER = ["bmo_cashback", "scotia_momentum", "scotia_scene", "demo_everyday", "demo_grocery"]
 
 GRAPH_CONFIG = {"displaylogo": False, "displayModeBar": False}  # for dcc.Graph(config=...)
 

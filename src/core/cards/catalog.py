@@ -14,6 +14,8 @@ from dataclasses import dataclass, field, replace
 from itertools import combinations
 from pathlib import Path
 
+from config import settings
+
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 CATALOG_FILE = CONFIG / "card_catalog.json"
 REWARD_CATEGORIES_FILE = CONFIG / "reward_categories.json"
@@ -239,9 +241,15 @@ def build(catalog_raw, categories_raw):
 
 @functools.lru_cache(maxsize=1)
 def load():
-    """The catalog and reward categories from config/. Read once per run."""
+    """
+    The catalog and reward categories from config/. Read once per run. The
+    demo adds its two made-up cards, so it knows which cards the demo data is on.
+    """
     with open(CATALOG_FILE, encoding="utf-8") as f:
         catalog_raw = json.load(f)
+    if settings.DEMO_MODE:
+        from core.demo import generator
+        catalog_raw = {**catalog_raw, "cards": [*catalog_raw["cards"], *generator.CATALOG_CARDS]}
     with open(REWARD_CATEGORIES_FILE, encoding="utf-8") as f:
         categories_raw = json.load(f)
     return build(catalog_raw, categories_raw)

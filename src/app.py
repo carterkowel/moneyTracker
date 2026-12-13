@@ -4,6 +4,8 @@ from dash import html
 import dash_bootstrap_components as dbc
 
 from components import navbar, footer
+from components.demo_banner import demo_banner
+from config import settings
 from core import db, plot_theme
 
 # Before any page loads: create or update the database (moving an old
@@ -30,12 +32,17 @@ app = dash.Dash(
 # statements in one upload.
 app.server.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 
+# In the demo, each visitor works on a copy of the demo data of their own
+if settings.DEMO_MODE:
+    from core.demo import sandbox
+    sandbox.install(app.server)
+
 def serve_layout():
     return html.Div(
         [
             navbar,
             dbc.Container(
-                dash.page_container,
+                [demo_banner(), dash.page_container],
                 class_name='my-4'
             ),
             footer

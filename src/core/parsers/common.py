@@ -14,8 +14,10 @@ CARD_NAMES = {
     "bmo_cashback": "BMO CashBack",
     "scotia_momentum": "Scotia Momentum",
     "scotia_scene": "Scotia Scene",
-    "demo_card": "Demo card",
+    "demo_everyday": "Demo Everyday Visa",
+    "demo_grocery": "Demo Grocery Mastercard",
 }
+DEMO_CARDS = ("demo_everyday", "demo_grocery")  # the live demo's made-up cards (core.demo.generator.CARDS)
 
 
 def card_label(card):

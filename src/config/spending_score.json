@@ -1,0 +1,18 @@
+{
+  "_comment": [
+    "Tuning for the spending score (src/core/score.py explains how it's worked out).",
+    "gap = (spent so far - budget x share of the month gone by) / budget, so it's how far ahead of pace you are as a share of the month's budget.",
+    "score = on_pace_score - gap / budget_share_per_point, rounded and kept between 1 and 10.",
+    "With these numbers: on pace is a 7, and each 5% of the month's budget over pace costs a point; 15% under pace is a 10, 30% over is a 1.",
+    "labels: [lowest score, label] pairs, highest first; keep each label to 12 characters so it fits a 128-pixel screen.",
+    "stale_after_days: when your newest transaction is older than this, the label says to import, since the score can't see past it."
+  ],
+  "on_pace_score": 7,
+  "budget_share_per_point": 0.05,
+  "average_months": 12,
+  "stale_after_days": 7,
+  "labels": [[9, "Well under"], [7, "On track"], [5, "A bit over"], [3, "Over budget"], [1, "Way over"]],
+  "stale_label": "Import due",
+  "no_budget_label": "Set budget",
+  "no_data_label": "No data"
+}

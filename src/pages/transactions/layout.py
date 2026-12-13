@@ -2,8 +2,6 @@ import dash
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
-from components.demo_banner import demo_banner
-from config import settings
 from core import repo
 from .components import REVIEW_PAGE, VIEWS, details_dialog, transactions_grid
 from .callbacks import review_section, view_rows
@@ -21,7 +19,7 @@ def layout(view=None, q=None, **kwargs):
     """
     view = view if view in {v["value"] for v in VIEWS} else "all"
     search = q if isinstance(q, str) else ""
-    editable = not settings.DEMO_MODE
+    editable = repo.writable()
     df = repo.load_transactions()
 
     return html.Div([
@@ -30,7 +28,6 @@ def layout(view=None, q=None, **kwargs):
         dcc.Store(id="details-id"),                # the transaction in the edit dialog
         dcc.Download(id="export-download"),
 
-        demo_banner("Editing is switched off."),
         html.Div([
             html.H1("Transactions", className="mb-0"),
             dbc.Button([html.I(className="bi bi-download me-1"), "Export CSV"], id="export-csv-btn",

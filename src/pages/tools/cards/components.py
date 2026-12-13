@@ -293,6 +293,8 @@ def card_notes(card, d, catalog, held, break_even, monthly_spend):
 
     if card.custom:
         source = html.Span("Your own card, kept in this browser.", className="mt-subtle")
+    elif not card.source_url:
+        source = None
     else:
         source = html.Span([
             html.A("Rates from the issuer", href=card.source_url, target="_blank", rel="noopener noreferrer"),

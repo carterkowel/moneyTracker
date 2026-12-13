@@ -1,13 +1,15 @@
+import os
+
 import dash
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
-from components.demo_banner import demo_banner
-from config import settings
 from core import categorize, repo
+from config import settings
+from core.score import BUDGET_SETTING
 from .components import (
     backtest_result, categories_table, categorizer_status, category_dialog, rule_form, rules_table,
-    threshold_control,
+    score_panel, threshold_control,
 )
 from .callbacks import card_choices, last_backtest
 from . import callbacks  # noqa: F401 (registers this page's callbacks)
@@ -17,7 +19,7 @@ dash.register_page(__name__, path="/settings", title="Settings", order=9)
 
 def layout(**kwargs):
     """Built on every visit, so it shows the latest categories, rules and status."""
-    editable = not settings.DEMO_MODE
+    editable = repo.writable()
     threshold = categorize.auto_threshold()
     backtest = last_backtest()
     return html.Div([
@@ -25,7 +27,6 @@ def layout(**kwargs):
         dcc.ConfirmDialog(id="category-merge-confirm"),
         dcc.ConfirmDialog(id="category-delete-confirm"),
 
-        demo_banner("Changes are switched off."),
         html.H1("Settings"),
 
         html.Section([
@@ -68,6 +69,12 @@ def layout(**kwargs):
                        className="mb-3"),
             dcc.Loading(html.Div(backtest_result(backtest, threshold) if backtest else None, id="backtest-result"),
                         type="dot"),
+        ], className="mt-panel"),
+
+        html.Section([
+            html.H2("Spending score"),
+            score_panel(repo.spending_score(), repo.get_setting(BUDGET_SETTING), editable,
+                        len(os.getenv("MONEYTRACKER_API_KEY", "")) >= 16, settings.DEMO_MODE),
         ], className="mt-panel"),
 
         category_dialog(),

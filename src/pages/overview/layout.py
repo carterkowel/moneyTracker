@@ -1,7 +1,7 @@
 import dash
 from dash import dcc, html
 
-from components.demo_banner import demo_banner
+from components.demo_banner import demo_tips
 from components.period_filter import period_filter, recent_preset
 from core import repo
 from core.overview import stack_order
@@ -26,11 +26,11 @@ def layout(**kwargs):
     cards = stack_order("Card", df["Card"].dropna().unique(), repo.categories())
 
     return html.Div([
-        demo_banner(),
         html.Div([
             html.H1("Overview", className="mb-0"),
             html.P(id="ov-subtitle", className="text-secondary mb-0"),
         ], className="mb-3"),
+        demo_tips(),
 
         html.Div([
             period_filter("overview", df["Date"], default=preset),

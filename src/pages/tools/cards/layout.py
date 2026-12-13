@@ -1,7 +1,6 @@
 import dash
 from dash import dcc, html
 
-from components.demo_banner import demo_banner
 from components.period_filter import period_filter, recent_preset
 from core import repo
 from core.cards import catalog as card_catalog
@@ -25,7 +24,6 @@ def layout(**kwargs):
     return html.Div([
         dcc.Store(id="cards-actual"),  # your spending for the period, month by month
         dcc.Store(id="cards-custom", storage_type="local"),  # cards you added, kept in this browser
-        demo_banner(),
         html.Div([
             html.H1("Card comparison", className="mb-0"),
             html.P("What each card would earn on your spending, after its fee. Change an amount to try a what-if.",

@@ -788,3 +788,47 @@ hr {
     padding: 0.75rem;
   }
 }
+
+/* ---------- Demo ---------- */
+
+.mt-demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem 0.875rem;
+  background: var(--mt-accent-soft);
+  border: 1px solid var(--mt-border);
+  border-radius: var(--mt-radius);
+  font-size: 0.875rem;
+}
+
+.mt-demo-tips {
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  color: var(--mt-text);
+}
+
+.mt-demo-tips li + li {
+  margin-top: 0.25rem;
+}
+
+.mt-demo-bank .mt-actions {
+  margin-top: 0;
+}
+
+.mt-demo-period {
+  min-width: min(21rem, 100%);
+}
+
+.mt-demo-check {
+  color: var(--mt-muted);
+}
+
+.mt-score-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

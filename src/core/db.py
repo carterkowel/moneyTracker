@@ -1,9 +1,9 @@
 """
 The SQLite database that stores transactions, categories, rules and imports.
 
-Your own data lives in settings.DB_PATH. In demo mode the database is built in
-memory from data/demo/demo.csv when the app starts, so the demo never reads or
-writes personal data.
+Your own data lives in settings.DB_PATH. In demo mode each visitor gets a
+copy of the demo data of their own (core.demo.sandbox), so the demo never
+reads or writes personal data.
 
 Settings are looked up when each function runs, not when this module is
 imported, so tests can point the app at a temporary folder.
@@ -12,6 +12,7 @@ import contextlib
 import datetime as dt
 import json
 import os
+import pathlib
 import sqlite3
 
 import pandas as pd
@@ -112,10 +113,6 @@ INSERT_TRANSACTION = """
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
-_DEMO_URI = "file:moneytracker-demo?mode=memory&cache=shared"
-_demo_keeper = None  # an open connection that keeps the in-memory demo database alive
-
-
 def _open(target, uri=False):
     conn = sqlite3.connect(target, uri=uri, timeout=10)
     conn.row_factory = sqlite3.Row
@@ -129,12 +126,44 @@ def connect():
     A database connection for one unit of work. Changes are committed when the
     block finishes and rolled back if it raises.
     """
-    conn = _open(_DEMO_URI, uri=True) if settings.DEMO_MODE else _open(settings.DB_PATH)
+    path, read_only = _target()
+    conn = _open(pathlib.Path(path).as_uri() + "?mode=ro", uri=True) if read_only else _open(path)
     try:
         with conn:
             yield conn
     finally:
         conn.close()
+
+
+def _target():
+    """The database file for this request, and whether it may only be read."""
+    if not settings.DEMO_MODE:
+        return settings.DB_PATH, False
+    from core.demo import sandbox
+    path = sandbox.current_path()
+    return (path, False) if path else (sandbox.template(), True)
+
+
+def writable():
+    """Whether changes can be saved: always with your own data; in the demo, when the visitor has a sandbox."""
+    if not settings.DEMO_MODE:
+        return True
+    from core.demo import sandbox
+    return sandbox.current_path() is not None
+
+
+def data_key(conn):
+    """
+    Tells apart the data this connection reads, for caches of what's learned
+    from it. Demo sandboxes whose labels are still the template's share one.
+    """
+    if not settings.DEMO_MODE:
+        return ("file", str(settings.DB_PATH))
+    from core.demo import sandbox
+    template = get_meta(conn, "demo_template")
+    if get_meta(conn, "labels_version", 0) == sandbox.TEMPLATE_LABELS_VERSION:
+        return ("template", template)
+    return ("sandbox", sandbox.current_path())
 
 
 def init_db():
@@ -146,7 +175,8 @@ def init_db():
     version, and moves an old root.csv into the database.
     """
     if settings.DEMO_MODE:
-        _init_demo()
+        from core.demo import sandbox
+        sandbox.prepare()
         return
 
     os.makedirs(settings.PERSONAL_DIR, exist_ok=True)
@@ -156,12 +186,18 @@ def init_db():
         backup(f"before-upgrade-to-v{SCHEMA_VERSION}")
 
     with connect() as conn:
-        _create_or_upgrade(conn)
-        if not conn.execute("SELECT EXISTS (SELECT 1 FROM categories)").fetchone()[0]:
-            seed_categories(conn)
+        create_tables(conn)
     migrate_root_csv()
     with connect() as conn:
         fill_merchants(conn)
+
+
+def create_tables(conn):
+    """Create the tables, or upgrade them, and fill an empty categories table."""
+    _create_or_upgrade(conn)
+    if not conn.execute("SELECT EXISTS (SELECT 1 FROM categories)").fetchone()[0]:
+        with conn:
+            seed_categories(conn)
 
 
 def _create_or_upgrade(conn):
@@ -218,17 +254,6 @@ def _upgrade_1_to_2(conn):
     conn.execute("PRAGMA foreign_keys = ON")
     if problems:
         raise RuntimeError(f"Upgrading the database left {len(problems)} broken references. Restore the backup.")
-
-
-def _init_demo():
-    global _demo_keeper
-    if _demo_keeper is not None:
-        return
-    _demo_keeper = _open(_DEMO_URI, uri=True)
-    with connect() as conn:
-        _create_or_upgrade(conn)
-        seed_categories(conn)
-        conn.executemany(INSERT_TRANSACTION, legacy_rows(pd.read_csv(settings.DEMO_DATA_PATH), conn))
 
 
 def fill_merchants(conn):

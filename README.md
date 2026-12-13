@@ -10,8 +10,12 @@ It allows you to upload your credit card statements, categorize transactions, ex
 
 [Try the live demo here](https://ckowel01.pythonanywhere.com)  
 
-> The demo version includes **simulated credit card data** for you to explore all the app’s features.  
-> (Importing and editing are switched off in demo mode.)
+The demo runs on **made-up spending**: 18 months of it, ending today, on two cards from Demo Bank, a bank that doesn't exist. It's written the way real statements read (`SQ *JJ BEAN #7165 VANCOUVER BC`), with subscriptions, a summer trip, December shopping, refunds, and a few places you haven't been before every month.
+
+- **The copy is yours.** Each visitor gets a private copy of the data, so you can import, recategorize, add rules and change settings. Nobody else sees your changes, and the copy is deleted a day after you start. **Start over** in the banner puts it back as it was.
+- **Try an import.** Its newest statements haven't been imported yet. On the Import page, pick a card and a statement from Demo Bank, then download it as a CSV and drop it in, or send it straight to the preview. Because the demo made the data, it knows the right category for every transaction, so the preview says how many the categorizer got right.
+- **It only takes Demo Bank statements.** Each one is signed when it's made, and the demo refuses any other file, so a real statement is never read or stored.
+- Without cookies, the demo still works but can't keep changes.
 
 ---
 
@@ -74,6 +78,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **Categories:** add, rename, merge or delete them, mark each as a need or a want, and pick its color in the charts.
 - **Rules:** "when the description has *jj bean*, set the category to *Restaurants*", optionally only on one card or for some amounts, or written as a regular expression. A new rule can also relabel the past transactions it matches, except ones you categorized yourself.
 - **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
+- **Spending score:** your monthly budget, and this month's score from 1 to 10. See [Spending score API](#spending-score-api).
 
 ---
 
@@ -93,6 +98,47 @@ When it's at least 85% sure, the transaction is labeled. From 50% up to that, it
 ```bash
 python -m core.categorize.backtest --months 12
 ```
+
+---
+
+## Spending score API
+
+A score from 1 to 10 for a small screen, such as a desk gadget: 10 is well under budget, 7 is on pace, 1 is far over. It compares what you've spent this month with where your budget says you should be by now.
+
+**How it's worked out**
+
+1. *Expected so far* is the budget times the share of the month gone by. On December 17, with a $1,500 budget, that's $1,500 × 17/31 = $822.58.
+2. *Gap* is how far ahead of that you are, as a share of the whole budget: ($812.40 − $822.58) / $1,500 = −0.7%.
+3. *Score* is 7 minus one point for every 5% of the budget you're ahead of pace, rounded and kept between 1 and 10: 7 + 0.14 rounds to **7, On track**.
+
+So 15% of the budget under pace is a 10, and 30% over is a 1. Comparing the gap with the whole budget, not with what's expected so far, keeps the first days of a month steady: a $200 grocery run on the 2nd doesn't read as "double the pace".
+
+- **The budget** is the one you set in Settings. Without one, it's your average month over the 12 complete months before this one, counting months with no spending as $0.
+- **"This month"** is the month of your newest transaction, so the score doesn't drop to "nothing spent" while a statement is waiting to be imported. When that transaction is more than 7 days old, the label says **Import due** and `stale` is true.
+- **Labels** are at most 12 characters: Well under (9–10), On track (7–8), A bit over (5–6), Over budget (3–4), Way over (1–2). Also Import due, Set budget and No data.
+- **To tune it**, edit `src/config/spending_score.json`: the score for being on pace, how much of the budget a point is worth, how many months the average uses, when the data counts as old, and the labels.
+
+**Running it**
+
+1. Add a key to `.env`, a random string of at least 16 characters. To make one: `python -c "import secrets; print(secrets.token_urlsafe(24))"`
+   ```
+   MONEYTRACKER_API_KEY=your-random-string
+   ```
+2. From the repository root: `python src/api.py`
+3. Ask for `http://<this computer's address>:8051/api/spending-score` with the key in an `X-API-Key` header:
+   ```bash
+   curl -H "X-API-Key: your-random-string" http://192.168.1.20:8051/api/spending-score
+   ```
+   ```json
+   {"score":7,"label":"On track","spent":812.4,"budget":1500.0,"expected":822.58,"period":"2026-12","as_of":"2026-12-17","stale":false}
+   ```
+   A wrong or missing key gets a 401 with `{"error":"bad key"}`. Without any data, `score` is null and the label is No data.
+
+- It's a separate small server that only serves the score, so the app itself, which has no login, stays on your computer alone. It opens your data read-only.
+- It answers on every network the computer is on (`MONEYTRACKER_API_HOST=0.0.0.0`). Set it to `127.0.0.1` to keep it to this computer, or change the port with `MONEYTRACKER_API_PORT`.
+- Requests are plain HTTP, so someone on the same network who can watch its traffic could read the key and the score. Use it on a network you trust, such as your home Wi-Fi, and don't forward the port to the internet.
+- The gadget can only get a score while this computer is on and `src/api.py` is running. Polling every 15 to 30 minutes is plenty: the score only changes when your data or budget does.
+- It doesn't run in demo mode.
 
 ---
 
@@ -155,9 +201,10 @@ Everything installed takes about 440 MB. scikit-learn and SciPy are about 150 MB
 On PythonAnywhere's free plan (512 MB of disk), install with `pip install --no-cache-dir -r requirements.txt`, so pip doesn't keep a second copy of everything it downloads.
 
 ### 4. Settings (optional)
-Copy `.env.example` to `.env`. It has two settings:
-- `MONEYTRACKER_MODE`: `prod` (the default) uses your own data. `demo` runs on simulated data with uploads and editing switched off; the live demo runs this way.
+Copy `.env.example` to `.env`. The main settings:
+- `MONEYTRACKER_MODE`: `prod` (the default) uses your own data. `demo` runs on made-up data, the way the live demo does (see [Hosting the demo](#hosting-the-demo)).
 - `MONEYTRACKER_DATA_DIR`: the folder for your data. Defaults to `src/data/personal/`.
+- `MONEYTRACKER_API_KEY`, `MONEYTRACKER_API_HOST`, `MONEYTRACKER_API_PORT`: for the [spending score API](#spending-score-api).
 
 ### 5. Run the app
 From the repository root:
@@ -171,6 +218,18 @@ Once running, open your browser and go to:
 http://127.0.0.1:8050/
 ```
 _(or use the link provided in your terminal after running the app)_
+
+The app has no login, so keep it on your own computer: don't host it with your own data.
+
+---
+
+## Hosting the demo
+
+Set `MONEYTRACKER_MODE=demo` before the app is imported (on PythonAnywhere, in the WSGI file, with `os.environ["MONEYTRACKER_MODE"] = "demo"`). In demo mode the app never opens `src/data/personal/`.
+
+- Each visitor's copy of the data is a small SQLite file (about 270 KB) in `MONEYTRACKER_SANDBOX_DIR`, which defaults to a `moneytracker-demo` folder in the system's temp folder (`/tmp` on PythonAnywhere). A visitor's cookie lasts a day, and a copy is deleted a day after it last changed. When there are more than `MONEYTRACKER_MAX_SANDBOXES` (200), the oldest go first, so the folder stays under about 60 MB.
+- Demo Bank statements are signed with a key that's made the first time and kept in that folder. If the folder is cleared, statements downloaded before then are refused. Set `MONEYTRACKER_DEMO_SECRET` to a long random string to keep them valid.
+- scikit-learn is optional here too. Without it the demo still labels transactions from past labels and keywords.
 
 ---
 

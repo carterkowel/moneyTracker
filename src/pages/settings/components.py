@@ -216,3 +216,58 @@ def backtest_result(result, threshold):
         html.P(f"Run {ran_at:%b %d, %Y at %H:%M}. Your rules are left out, since they were written with hindsight.",
                className="text-secondary small mb-0"),
     ])
+
+
+# ---------- Spending score ----------
+
+def score_now(result):
+    """Today's spending score, in words."""
+    if result["score"] is None:
+        reason = ("import some transactions" if result["as_of"] is None
+                  else "set a monthly budget, or import a full month for an average")
+        return html.P(f"No score yet: {reason}.", className="mb-0")
+    as_of = dt.date.fromisoformat(result["as_of"])
+    lines = [
+        html.Div([html.Span(f"{result['score']}", className="mt-score-value"), html.Span(" out of 10, "),
+                  html.Strong(result["label"])]),
+        html.Div(f"${result['spent']:,.0f} spent in {as_of:%B} up to {as_of:%b} {as_of.day}, against "
+                 f"${result['expected']:,.0f} expected by then from a ${result['budget']:,.0f} budget.",
+                 className="text-secondary small"),
+    ]
+    if result["stale"]:
+        lines.append(html.Div("Your newest transaction is over a week old, so the label asks for an import.",
+                              className="text-secondary small"))
+    return html.Div(lines)
+
+
+def score_panel(result, budget, editable, api_key_set, demo):
+    """The budget the score measures against, today's score, and how to serve it to a device."""
+    average = result.get("average")
+    hint = (f"Leave it empty to use your average month, ${average:,.0f}." if average
+            else "Leave it empty to use your average month, once you have a full month of data.")
+    parts = [
+        html.P("A score from 1 to 10 for a small screen, such as a desk gadget: how this month's spending compares "
+               "with where your budget says it should be by now. On pace is a 7; each 5% of the month's budget "
+               "you're over pace costs a point, and each 5% under gains one.", className="text-secondary small"),
+        html.Div([
+            dbc.Label("Monthly budget", html_for="score-budget", className="mb-0 me-2"),
+            dbc.InputGroup([dbc.InputGroupText("$"),
+                            dbc.Input(id="score-budget", type="number", min=0, step=10, value=budget,
+                                      placeholder=f"{average:,.0f}" if average else "", disabled=not editable)],
+                           size="sm", className="mt-field"),
+            dbc.Button("Save", id="score-save", color="primary", outline=True, size="sm", disabled=not editable),
+        ], className="d-flex flex-wrap align-items-center gap-2 mb-1"),
+        html.P(hint, className="text-secondary small"),
+        html.Div(id="score-message", className="small mb-2"),
+        html.Div(score_now(result), id="score-now", className="mb-3"),
+    ]
+    if not demo:
+        status = ("Your key is set." if api_key_set else
+                  "Set MONEYTRACKER_API_KEY in .env first, to a random string of at least 16 characters.")
+        parts.append(html.P([
+            "To show it on a device on your network, run ", html.Code("python src/api.py"),
+            ". The device asks for ", html.Code("http://<this computer>:8051/api/spending-score"),
+            " with the key in an ", html.Code("X-API-Key"), " header. ", status,
+            " Tuning: ", html.Code("src/config/spending_score.json"), ".",
+        ], className="text-secondary small mb-0"))
+    return html.Div(parts)

@@ -12,13 +12,13 @@ transaction is labeled when the categorizer is at least auto_threshold()
 sure, labeled and flagged for review from REVIEW_THRESHOLD up to that, and
 left uncategorized below, with its best suggestions shown for review.
 """
+import collections
 import threading
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 
-from config import settings
 from core import merchant, repo
 from .memory import MerchantMemory, merchant_keys
 from .model import Model
@@ -179,7 +179,8 @@ class Categorizer:
 # ---------- The categorizer for your data ----------
 
 _lock = threading.Lock()
-_cached = {"key": None, "categorizer": None}
+_cached = collections.OrderedDict()  # repo.labels_key() -> Categorizer, newest last
+KEEP_CATEGORIZERS = 4  # one per set of data in use; the demo has one per visitor who changed labels
 
 
 def auto_threshold():
@@ -204,12 +205,17 @@ def current():
     The categorizer for your data, trained when first needed and again after
     categories, rules or labels change.
     """
+    key = repo.labels_key()
     with _lock:
-        key = (settings.DEMO_MODE, settings.DB_PATH, repo.labels_version())
-        if _cached["key"] != key:
-            _cached["categorizer"] = build()
-            _cached["key"] = key
-        return _cached["categorizer"]
+        if key in _cached:
+            _cached.move_to_end(key)
+            return _cached[key]
+    categorizer = build()
+    with _lock:
+        _cached[key] = categorizer
+        while len(_cached) > KEEP_CATEGORIZERS:
+            _cached.popitem(last=False)
+    return categorizer
 
 
 def predict_frame(df):

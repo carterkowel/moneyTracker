@@ -3,15 +3,15 @@ The Transactions page: review the categorizer's suggestions, change
 categories and notes in the table, edit a transaction's details, and undo
 the last change.
 
-Every callback that changes data refuses in demo mode on the server too,
-since a request can be made without the page.
+Every callback that changes data checks on the server that changes can be
+saved (in the demo, that the visitor has a sandbox), since a request can be
+made without the page.
 """
 import datetime as dt
 
 from dash import ALL, Input, Output, Patch, State, callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
-from config import settings
 from core import categorize, repo
 from .components import REVIEW_PAGE, grid_rows, in_view, review_panel, similar_ids
 
@@ -35,7 +35,7 @@ def review_section(df, limit):
     review_ids = [i for i in repo.needs_review(categorize.auto_threshold()) if i in known]
     shown = df[df["id"].isin(review_ids[:limit])]
     predictions = dict(zip(shown["id"], categorize.predict_frame(shown)))
-    return review_panel(df, review_ids, predictions, repo.category_names(), limit, not settings.DEMO_MODE)
+    return review_panel(df, review_ids, predictions, repo.category_names(), limit, repo.writable())
 
 
 def view_rows(df, view):
@@ -84,7 +84,7 @@ def refused(error):
 )
 def pick_category(_picks, _others, _similar, _always, view, limit):
     trigger = ctx.triggered_id
-    if settings.DEMO_MODE or not isinstance(trigger, dict) or not ctx.triggered[0]["value"]:
+    if not repo.writable() or not isinstance(trigger, dict) or not ctx.triggered[0]["value"]:
         raise PreventUpdate  # new buttons appearing, not a click
     transaction_id = int(trigger["txn"])
     category = trigger["category"] if trigger["type"] == "review-pick" else ctx.triggered[0]["value"]
@@ -127,7 +127,7 @@ def pick_category(_picks, _others, _similar, _always, view, limit):
     prevent_initial_call=True,
 )
 def accept_all(n_clicks, view, limit):
-    if settings.DEMO_MODE or not n_clicks:
+    if not repo.writable() or not n_clicks:
         raise PreventUpdate
     before = repo.confirm_categories(repo.needs_review(categorize.auto_threshold()))
     text = f"Accepted {_plural(len(before), 'suggested category', 'suggested categories')}."
@@ -160,7 +160,7 @@ def show_more(limit):
     prevent_initial_call=True,
 )
 def edit_cell(changes, view, limit):
-    if settings.DEMO_MODE or not changes:
+    if not repo.writable() or not changes:
         raise PreventUpdate
     changes = changes if isinstance(changes, list) else [changes]
     before, texts = [], []
@@ -192,7 +192,7 @@ def edit_cell(changes, view, limit):
     prevent_initial_call=True,
 )
 def set_selected(n_clicks, selected, category, view, limit):
-    if settings.DEMO_MODE or not n_clicks:
+    if not repo.writable() or not n_clicks:
         raise PreventUpdate
     if not selected:
         return refused("Tick the transactions to change first.")
@@ -237,7 +237,7 @@ def search(text):
     prevent_initial_call=True,
 )
 def open_details(n_clicks, selected):
-    if settings.DEMO_MODE or not n_clicks:
+    if not repo.writable() or not n_clicks:
         raise PreventUpdate
     if not selected or len(selected) != 1:
         return (False, no_update, no_update, no_update, no_update, no_update, no_update,
@@ -264,7 +264,7 @@ def open_details(n_clicks, selected):
     prevent_initial_call=True,
 )
 def save_details(n_clicks, transaction_id, date, amount, notes, view, limit):
-    if settings.DEMO_MODE or not n_clicks or transaction_id is None:
+    if not repo.writable() or not n_clicks or transaction_id is None:
         raise PreventUpdate
     if amount in (None, ""):
         return no_update, no_update, no_update, no_update, no_update, True, "Enter the amount."
@@ -296,7 +296,7 @@ def close_details(_n_clicks):
     prevent_initial_call=True,
 )
 def undo_change(n_clicks, saved, view, limit):
-    if settings.DEMO_MODE or not n_clicks or not saved:
+    if not repo.writable() or not n_clicks or not saved:
         raise PreventUpdate
     repo.restore(saved.get("snapshot") or [])
     if saved.get("rule"):

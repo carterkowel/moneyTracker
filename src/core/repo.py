@@ -12,7 +12,6 @@ import uuid
 import pandas as pd
 from rapidfuzz import fuzz
 
-from config import settings
 from core import db, merchant
 
 UNCATEGORIZED = "Uncategorized"
@@ -28,9 +27,14 @@ SNAPSHOT_COLUMNS = ("id", "date", "amount_cents", "description_raw", "merchant",
                     "category", "category_source", "confidence", "reason", "notes")
 
 
+def writable():
+    """Whether changes can be saved. Only not in the demo, for a visitor without a sandbox (cookies blocked)."""
+    return db.writable()
+
+
 def _require_writable():
-    if settings.DEMO_MODE:
-        raise PermissionError("The demo is read-only.")
+    if not db.writable():
+        raise PermissionError("Changes aren't saved: the demo needs cookies to keep a copy of the data for you.")
 
 
 def clean_text(text):
@@ -183,6 +187,19 @@ def labels_version():
     """A number that goes up whenever categories, rules or labels change."""
     with db.connect() as conn:
         return db.get_meta(conn, "labels_version", 0)
+
+
+def spending_score():
+    """The spending score (core.score) on your data as it is now."""
+    from core import score
+    with db.connect() as conn:
+        return score.compute(conn)
+
+
+def labels_key():
+    """Which data and which version of its labels: a key for what's learned from them."""
+    with db.connect() as conn:
+        return db.data_key(conn), db.get_meta(conn, "labels_version", 0)
 
 
 def get_setting(key, default=None):
