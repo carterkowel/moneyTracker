@@ -67,7 +67,7 @@ class Categorizer:
         self.learned_from = len(history)
         self.model = None
         if use_model and len(history):
-            names = [m or merchant.clean(d) or d for m, d in zip(history["merchant"].fillna(""), history["description"])]
+            names = [m or merchant.name(d) or d for m, d in zip(history["merchant"].fillna(""), history["description"])]
             self.model = Model.train(names, history["cents"].tolist(), history["card"].tolist(),
                                      history["category"].tolist())
 
@@ -86,7 +86,7 @@ class Categorizer:
         descriptions = [str(d or "") for d in descriptions]
         cents = [int(c) for c in cents]
         cards = [str(c or "") for c in cards]
-        names = [merchant.clean(d) for d in descriptions]
+        names = [merchant.name(d) for d in descriptions]
         keys = merchant_keys(names, descriptions)
 
         probabilities = None

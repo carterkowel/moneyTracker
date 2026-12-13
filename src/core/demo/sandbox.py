@@ -66,11 +66,11 @@ def _build_template(path, today):
         rows = generator.transactions(generator.first_day(today), bank.starting_data_end(today))
         with conn:
             conn.executemany(db.INSERT_TRANSACTION, [
-                (t.date.isoformat(), int(round(t.amount * 100)), t.description, merchant.clean(t.description),
+                (t.date.isoformat(), int(round(t.amount * 100)), t.description, merchant.name(t.description),
                  t.card, t.category, "manual", None, None, None)
                 for t in rows
             ])
-            db.set_meta(conn, "merchant_cleaner", merchant.VERSION)
+            db.set_meta(conn, "merchant_cleaner", merchant.version())
             db.set_meta(conn, "labels_version", TEMPLATE_LABELS_VERSION)
             db.set_meta(conn, "demo_template", os.path.basename(path))
         conn.execute("VACUUM")

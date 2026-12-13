@@ -27,7 +27,7 @@ class Recall:
 
 def merchant_keys(merchants, descriptions):
     """The key memory groups by: the merchant's name, or the description when there isn't one."""
-    return [merchant.key(m) or merchant.key(merchant.clean(d)) or merchant.key(d)
+    return [merchant.key(m) or merchant.key(merchant.name(d)) or merchant.key(d)
             for m, d in zip(merchants, descriptions)]
 
 
@@ -42,7 +42,7 @@ class MerchantMemory:
         keys = merchant_keys(history["merchant"].fillna(""), history["description"].fillna(""))
         for key, row in zip(keys, history.itertuples()):
             if key:
-                name = row.merchant or merchant.clean(row.description) or row.description
+                name = row.merchant or merchant.name(row.description) or row.description
                 self.past.setdefault(key, []).append((row.date, row.category, row.source, name))
 
     def __len__(self):

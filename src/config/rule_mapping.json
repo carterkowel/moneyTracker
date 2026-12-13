@@ -25,6 +25,7 @@
     ],
     "recreation/entertainment": [
       "cineplex",
+      "liquor",
       "rec room",
       "grandview lanes",
       "exit",
@@ -79,7 +80,6 @@
       "danbo",
       "tractors",
       "cuisine",
-      "liquor",
       "door dash",
       "starbucks",
       "body energy club",
@@ -113,6 +113,7 @@
       "up express",
       "honk",
       "parking",
+      "paybyphone",
       "uhaul",
       "compass",
       "presto",

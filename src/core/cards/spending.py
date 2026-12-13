@@ -42,7 +42,7 @@ def classify(rows, categories):
     names = rows["Merchant"].copy() if "Merchant" in rows else pd.Series(None, index=rows.index, dtype=object)
     missing = names.isna() | (names == "")
     if missing.any():
-        names[missing] = rows.loc[missing, "Description"].map(merchant.clean)
+        names[missing] = rows.loc[missing, "Description"].map(merchant.name)
     pairs = pd.DataFrame({"name": names.fillna(""), "category": rows["Category"].fillna("")})
     # Many transactions share a merchant and category, so work each pair out once
     lookup = {pair: reward_category(*pair, categories) for pair in set(map(tuple, pairs.to_numpy()))}

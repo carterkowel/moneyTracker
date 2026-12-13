@@ -1,0 +1,36 @@
+{
+  "_comment": [
+    "Names one merchant goes by on statements, so its transactions show and are learned from as one.",
+    "Each entry is the name to show, then the other names. Names match ignoring case, apostrophes, '&' and",
+    "dots, after store numbers and cities are taken off (see core/merchant.py). A name ending in * matches",
+    "every name that starts with it, so use * only where nothing else could start the same way.",
+    "These are chains anyone might see. Put your own shops in merchant_aliases.json in your data folder",
+    "(src/data/personal), in the same form: it's kept out of the repository, and its names win.",
+    "After a change, the names stored with your transactions are worked out again when the app starts."
+  ],
+  "names": {
+    "AIR CANADA": ["AIR CAN"],
+    "AMAZON": ["AMAZON.CA", "AMAZON MKTPL*", "AMAZON MARKETPLACE*", "AMZN MKTP*", "AMZN"],
+    "AMAZON PRIME": ["AMAZON.CA PRIME*", "AMAZON PRIME*", "AMZN PRIME*"],
+    "BC LIQUOR": ["BC LIQUOR STORE*"],
+    "CHIPOTLE": ["CHIPOTLE*"],
+    "CINEPLEX": ["CINEPLEX ENTERTAINMENT", "CINEPLEX ODEON*", "FAMOUS PLAYER", "FAMOUS PLAYERS"],
+    "COMPASS CARD": ["COMPASS WEB", "COMPASS VENDING*", "COMPASS ACCOUNT*", "COMPASS ADJUSTMENT", "COMPASS AUTOLOAD",
+                     "COMPASS MONTHLY PASS", "COMPASS TICKET*"],
+    "DAIRY QUEEN": ["DQ GRILL & CHILL", "DQ GRILL AND CHILL", "DQOJ", "DQ"],
+    "EVENTBRITE": ["EVENTBRITE*"],
+    "EVO CAR SHARE": ["EVOCARSHARE", "EVO CARSHARE"],
+    "FLAIR AIRLINES": ["FLAIR AIR*", "FLAIR AI", "FLAIR DIREC*"],
+    "H-MART": ["H-MART*", "H MART*", "HMART*"],
+    "LYFT": ["LYFT STANDARD", "LYFT RIDE*"],
+    "MCDONALD'S": ["MCDONALDS"],
+    "PAYBYPHONE": ["PAYBYPHONE*", "CITY OF VAN PAYBYPHONE"],
+    "REAL CANADIAN SUPERSTORE": ["REAL CDN SUPERSTORE"],
+    "SHOPPERS DRUG MART": ["SHOPPERSDRUGMART"],
+    "THE SALVATION ARMY": ["SALVATION ARMY*", "SALARMY*"],
+    "TIM HORTONS": ["TIM HORTONS*"],
+    "UBER EATS": ["UBER EATS*", "UBEREATS*", "UBER CANADA UBEREATS*"],
+    "UBER TRIP": ["UBER TRIP*", "UBERTRIP*", "UBER CANADA UBERTRIP*"],
+    "WALMART": ["WAL-MART", "WAL-MART SUPERCENTER", "WALMART SUPERCENTER", "WALMART.CA"]
+  }
+}

@@ -267,15 +267,15 @@ def fill_merchants(conn):
     Returns:
         int: How many merchant names changed.
     """
-    outdated = get_meta(conn, "merchant_cleaner") != merchant.VERSION
+    outdated = get_meta(conn, "merchant_cleaner") != merchant.version()
     rows = conn.execute(
         "SELECT id, description_raw, merchant FROM transactions" + ("" if outdated else " WHERE merchant IS NULL")
     ).fetchall()
     changes = [(name, row["id"]) for row in rows
-               if (name := merchant.clean(row["description_raw"])) != row["merchant"]]
+               if (name := merchant.name(row["description_raw"])) != row["merchant"]]
     conn.executemany("UPDATE transactions SET merchant = ? WHERE id = ?", changes)
     if outdated:
-        set_meta(conn, "merchant_cleaner", merchant.VERSION)
+        set_meta(conn, "merchant_cleaner", merchant.version())
     if changes:
         labels_changed(conn)
     return len(changes)
@@ -372,7 +372,7 @@ def legacy_rows(df, conn):
             dates[i].strftime("%Y-%m-%d"),
             int(round(amounts[i] * 100)),
             description,
-            merchant.clean(description),
+            merchant.name(description),
             card.strip() if isinstance(card, str) else "",
             category,
             "legacy" if category else None,

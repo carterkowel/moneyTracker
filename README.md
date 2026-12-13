@@ -90,7 +90,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 Every new transaction gets a suggested category, how sure the categorizer is (0 to 100%), and the reason. In order:
 
 1. **Your rules** (Settings) always win.
-2. **Your past labels for the same merchant.** Descriptions are cleaned to a merchant name first, so `SQ *JJ BEAN #23 VANCOUVER BC` and `JJ BEAN #8` are both JJ BEAN. Categories you set yourself outweigh the ones from the old CSV.
+2. **Your past labels for the same merchant.** Descriptions are cleaned to a merchant name first, so `SQ *JJ BEAN #23 VANCOUVER BC` and `JJ BEAN #8` are both JJ BEAN, and a merchant's other names are put together (`COMPASS WEB` and `COMPASS CARD` are both Compass Card; see [Your data](#your-data)). Categories you set yourself outweigh the ones from the old CSV.
 3. **A small model** for merchants it hasn't seen. It learns from pieces of merchant names, so "PIZZ" or "SUSHI" carry over to a new restaurant, and it says which merchant you've labeled is most similar. It starts once you have 20 categorized transactions, and it needs scikit-learn (see [Installation](#3-install-dependencies)).
 4. **Seed keywords** in `src/config/rule_mapping.json`, matched as whole words: "pho" finds "PHO HOA 123" but not "ROGERS PHONE". They do most of the work until there's history to learn from.
 
@@ -263,6 +263,11 @@ Set `MONEYTRACKER_MODE=demo` before the app is imported (on PythonAnywhere, in t
 - On import, a credit is left out if its description contains one of the phrases in `src/config/statement_rules.json` (card payments, cashback redemptions). Every other credit is kept as a refund. If a payment line gets through, add its wording there.
 - The categories you start with, and whether each is a need or a want, come from `src/config/necessity_mapping.json` the first time the app starts. After that, change them on the Settings page.
 - The seed keywords are in `src/config/rule_mapping.json`. Your own rules are kept in the database and changed on the Settings page.
+- **One merchant, several names.** Banks print some merchants differently from one statement to the next (`AMZN MKTP CA`, `AMAZON.CA`). The names they go by are put together, so the Overview's top merchants and the categorizer see one merchant:
+  - Chains are in `src/config/merchant_aliases.json`.
+  - Your own shops go in `merchant_aliases.json` in your data folder (`src/data/personal`), in the same form. It stays out of the repository, and its names win.
+  - Each entry is the name to show, then its other names: the description without store numbers, city and province (`COMPASS WEB` for `COMPASS WEB BURNABY BC`). Case, apostrophes, `&` and dots don't matter. A name ending in `*` matches every name that starts with it.
+  - After you change either file, the merchant names stored with your transactions are worked out again the next time the app starts.
 
 ---
 

@@ -93,7 +93,7 @@ def summarize(card, key, _):
     df = repo.load_transactions()
     known = set(df["Merchant"].dropna())
     on_card = df[(df["Card"] == card) & df["Date"].between(pd.Timestamp(period.start), pd.Timestamp(period.through))]
-    new_places = len({merchant.clean(t.description) for t in rows} - known)
+    new_places = len({merchant.name(t.description) for t in rows} - known)
     purchases = sum(t.amount for t in rows if t.amount > 0)
 
     if on_card.empty:

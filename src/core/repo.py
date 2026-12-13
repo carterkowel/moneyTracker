@@ -343,7 +343,7 @@ def import_transactions(files, transactions):
                 source = row["source"] if row["source"] in SOURCES else "manual"
                 confidence = row["confidence"] if pd.notna(row["confidence"]) else None
                 conn.execute(db.INSERT_TRANSACTION, (
-                    row["date"], int(row["cents"]), row["description"], merchant.clean(row["description"]),
+                    row["date"], int(row["cents"]), row["description"], merchant.name(row["description"]),
                     row["card"], category,
                     source if category else None,
                     float(confidence) if category and confidence is not None else None,
@@ -527,7 +527,7 @@ def _validated(row, names):
 
     if "Description" in row:
         values["description_raw"] = clean_text(row["Description"])
-        values["merchant"] = merchant.clean(values["description_raw"])
+        values["merchant"] = merchant.name(values["description_raw"])
 
     if "Card" in row:
         values["card"] = clean_text(row["Card"])

@@ -9,13 +9,29 @@ recognize one merchant across all its transactions:
 
 When unsure, the cleaner keeps words rather than risk cutting off part of a
 name.
+
+Then name() puts together the names one merchant goes by, from
+config/merchant_aliases.json (chains) and merchant_aliases.json in your data
+folder (your own shops, kept out of the repository):
+
+    "AMZN MKTP CA*2K3L45ABC" -> "AMZN MKTP CA" -> "AMAZON"
+    "COMPASS WEB BURNABY BC" -> "COMPASS WEB"  -> "COMPASS CARD"
 """
+import hashlib
+import json
+import os
 import re
 import unicodedata
 
+from config import settings
+
 # Bump when clean() changes, so the merchant names stored with your
-# transactions are worked out again (core.db.fill_merchants)
-VERSION = 2
+# transactions are worked out again (core.db.fill_merchants). Changing an
+# alias file does the same, through version().
+VERSION = 3
+
+ALIASES_FILE = os.path.join(settings.CONFIG_DIR, "merchant_aliases.json")
+PERSONAL_ALIASES = "merchant_aliases.json"  # in settings.PERSONAL_DIR
 
 # Payment processors that print their own name, then "*", then the merchant's
 PROCESSORS = {
@@ -172,3 +188,73 @@ def display(name):
             return word
         return word[0].upper() + word[1:].lower()
     return SHOUTED.sub(fix, name or "")
+
+
+# ---------- Names one merchant goes by ----------
+
+_loaded = {}  # (path, modified, size) of each alias file -> (exact, prefixes, fingerprint)
+
+
+def alias_files():
+    """The alias files in use: the repository's, then yours (not in the demo)."""
+    files = [ALIASES_FILE]
+    if not settings.DEMO_MODE:
+        files.append(os.path.join(settings.PERSONAL_DIR, PERSONAL_ALIASES))
+    return [f for f in files if os.path.isfile(f)]
+
+
+def _aliases():
+    """
+    The alias files, read again when one changes: ({key: name}, [(key prefix,
+    name)] longest first, fingerprint). Yours are read last, so they win.
+    """
+    files = alias_files()
+    stamp = tuple((f, os.path.getmtime(f), os.path.getsize(f)) for f in files)
+    if stamp not in _loaded:
+        exact, prefixes, digest = {}, [], hashlib.sha1()
+        for path in files:
+            with open(path, "rb") as f:
+                raw = f.read()
+            try:
+                names = json.loads(raw)["names"]
+            except (ValueError, KeyError, TypeError) as e:
+                print(f"[moneyTracker] Couldn't read the merchant names in {path} ({e}), so they aren't used.")
+                continue
+            digest.update(raw)
+            for canonical, variants in names.items():
+                canonical = ascii_upper(canonical).strip()
+                exact[key(canonical)] = canonical
+                for variant in variants:
+                    if variant.endswith("*"):
+                        prefixes.append((key(variant[:-1]), canonical))
+                    else:
+                        exact[key(variant)] = canonical
+        prefixes.sort(key=lambda p: len(p[0]), reverse=True)
+        _loaded.clear()
+        _loaded[stamp] = (exact, prefixes, digest.hexdigest()[:12])
+    return _loaded[stamp]
+
+
+def alias(cleaned):
+    """
+    A cleaned name as the alias files spell it. Names match ignoring case,
+    apostrophes, '&' and dots; one ending in * matches every name that starts
+    with it.
+    """
+    if not cleaned:
+        return cleaned
+    exact, prefixes, _ = _aliases()
+    k = key(cleaned)
+    if k in exact:
+        return exact[k]
+    return next((canonical for prefix, canonical in prefixes if prefix and k.startswith(prefix)), cleaned)
+
+
+def name(description):
+    """The merchant of a transaction description: clean(), then alias()."""
+    return alias(clean(description))
+
+
+def version():
+    """Changes when clean() or an alias file does, so stored merchant names are worked out again."""
+    return f"{VERSION}:{_aliases()[2]}"
