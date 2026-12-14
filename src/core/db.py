@@ -20,7 +20,7 @@ import pandas as pd
 from config import settings
 from core import merchant
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 KEEP_BACKUPS = 20
 
 # Category colors, in stack and legend order (needs first). Neighbouring colors
@@ -118,6 +118,34 @@ TRANSACTION_INDEXES = """
 CREATE INDEX transactions_date ON transactions (date);
 CREATE INDEX transactions_match ON transactions (date, amount_cents, card);
 CREATE INDEX transactions_merchant ON transactions (merchant);
+"""
+
+# A transaction split across categories (core/splits.py) has two or more
+# parts, whose amounts add up to the transaction's. A part with no category
+# isn't your spending: someone paid you back for it. The transaction itself
+# keeps the category of its biggest part, for the categorizer to learn from.
+# Tags (core/tags.py) are your own labels on transactions, such as
+# "wedding". A tag that's left_out marks what isn't your spending, such as
+# work expenses paid back, and is left out of every total.
+SPLITS_AND_TAGS = """
+CREATE TABLE splits (
+    id              INTEGER PRIMARY KEY,
+    transaction_id  INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
+    category        TEXT REFERENCES categories (name) ON UPDATE CASCADE,
+    amount_cents    INTEGER NOT NULL,
+    note            TEXT
+);
+CREATE INDEX splits_transaction ON splits (transaction_id);
+CREATE TABLE tags (
+    name      TEXT PRIMARY KEY COLLATE NOCASE,
+    left_out  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE transaction_tags (
+    transaction_id  INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
+    tag             TEXT NOT NULL COLLATE NOCASE REFERENCES tags (name) ON UPDATE CASCADE ON DELETE CASCADE,
+    PRIMARY KEY (transaction_id, tag)
+);
+CREATE INDEX transaction_tags_tag ON transaction_tags (tag);
 """
 
 INSERT_TRANSACTION = """
@@ -218,7 +246,7 @@ def _create_or_upgrade(conn):
     if version == 0:
         conn.executescript(
             f"BEGIN; {SCHEMA} {TRANSACTIONS_TABLE.format(name='transactions')} {TRANSACTION_INDEXES} "
-            f"PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+            f"{SPLITS_AND_TAGS} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
         )
     elif version > SCHEMA_VERSION:
         raise RuntimeError(
@@ -230,6 +258,8 @@ def _create_or_upgrade(conn):
             _upgrade_1_to_2(conn)
         if version <= 2:
             _upgrade_2_to_3(conn)
+        if version <= 3:
+            _upgrade_3_to_4(conn)
 
 
 def _upgrade_1_to_2(conn):
@@ -281,6 +311,46 @@ def _upgrade_2_to_3(conn):
         PRAGMA user_version = 3;
         COMMIT;
     """)
+
+
+def _upgrade_3_to_4(conn):
+    """Version 4 adds split transactions and tags."""
+    conn.executescript(f"""
+        BEGIN;
+        {SPLITS_AND_TAGS}
+        PRAGMA user_version = 4;
+        COMMIT;
+    """)
+
+
+def _has_table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+
+def spending_sql(conn):
+    """
+    SQL for your spending, to use in place of the transactions table: a row
+    per transaction, or per part of a split one, with the transactions
+    table's columns (amount_cents and category are the part's) and part (the
+    split's id, or NULL). Parts someone paid you back for, and transactions
+    with a tag that's left out, aren't in it.
+
+    Works on a database from before splits and tags too, which the score API
+    can open before the app has upgraded it.
+    """
+    columns = "t.id, t.date, t.description_raw, t.merchant, t.card, t.category_source, t.confidence, t.reason, t.notes"
+    if not _has_table(conn, "splits"):
+        return f"SELECT {columns}, t.amount_cents, t.category, NULL AS part FROM transactions t"
+    return f"""
+        SELECT {columns},
+               CASE WHEN s.id IS NULL THEN t.amount_cents ELSE s.amount_cents END AS amount_cents,
+               CASE WHEN s.id IS NULL THEN t.category ELSE s.category END AS category,
+               s.id AS part
+        FROM transactions t LEFT JOIN splits s ON s.transaction_id = t.id
+        WHERE (s.id IS NULL OR s.category IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags g ON g.name = tt.tag
+                          WHERE tt.transaction_id = t.id AND g.left_out)
+    """
 
 
 def fill_merchants(conn):

@@ -1,6 +1,8 @@
 from dash import callback, Output, Input, State
 import dash_bootstrap_components as dbc
 
+from components import theme
+
 
 def _link(label, href):
     return dbc.NavItem(dbc.NavLink(label, href=href, active="exact"))
@@ -28,6 +30,7 @@ navbar = dbc.Navbar(
                             ],
                         ),
                         _link("Settings", "/settings"),
+                        theme.menu(),
                     ],
                     className="ms-auto",
                     navbar=True
@@ -37,7 +40,7 @@ navbar = dbc.Navbar(
             ),
         ]
     ),
-    color='white',
+    color="var(--mt-surface)",  # the panels' color, in either theme
     dark=False,
     className="mt-navbar",
 )

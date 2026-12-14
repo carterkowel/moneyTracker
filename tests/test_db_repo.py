@@ -467,7 +467,8 @@ def test_export_csv(data_dir):
     repo.import_transactions(FILES, transactions([("2025-11-03", 45.67, "SAVE ON FOODS", "bmo_cashback", "Groceries"),
                                                   ("2025-11-04", -9.99, "REFUND", "bmo_cashback")]))
     df = pd.read_csv(io.StringIO(repo.export_csv()))
-    assert df.columns.tolist() == ["Date", "Amount", "Description", "Card", "Category", "Necessity", "Notes"]
+    assert df.columns.tolist() == ["Date", "Amount", "Description", "Card", "Category", "Necessity", "Tags",
+                                   "Split", "Notes"]
     assert df["Date"].tolist() == ["2025-11-04", "2025-11-03"]
     assert df["Amount"].tolist() == [-9.99, 45.67]
     assert df["Category"].tolist() == ["Uncategorized", "Groceries"]

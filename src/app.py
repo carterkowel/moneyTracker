@@ -3,7 +3,7 @@ import dash
 from dash import html
 import dash_bootstrap_components as dbc
 
-from components import navbar, footer
+from components import navbar, footer, theme
 from components.demo_banner import demo_banner
 from config import settings
 from core import db, plot_theme
@@ -26,6 +26,7 @@ app = dash.Dash(
     suppress_callback_exceptions=True,
     title='moneyTracker'
 )
+app.index_string = theme.INDEX_STRING  # sets light or dark before the page draws
 
 # Refuse oversized requests before they are read. Each statement is also
 # capped at MAX_UPLOAD_BYTES (core/importer.py); this leaves room for a few
@@ -40,6 +41,7 @@ if settings.DEMO_MODE:
 def serve_layout():
     return html.Div(
         [
+            *theme.stores(),
             navbar,
             dbc.Container(
                 [demo_banner(), dash.page_container],

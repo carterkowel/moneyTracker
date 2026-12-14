@@ -2,6 +2,10 @@
 The chart look: a Plotly template registered as the default, and fixed colors
 for categories, needs/wants and cards, so a series keeps its color however
 the data is filtered.
+
+The dark theme uses the same hues, a few of them re-stepped for the dark
+surface (DARK_STEPS). Charts are drawn for one theme or the other; colors in
+the page's HTML go through paint(), so the stylesheet can switch them.
 """
 import pandas as pd
 import plotly.graph_objects as go
@@ -33,42 +37,88 @@ NECESSITY_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Unknown": NOT_S
 NECESSITY_ORDER = ["Needs", "Wants", "Unknown"]
 BUDGET_COLORS = {"Needs": NEEDS_COLOR, "Wants": WANTS_COLOR, "Savings": CATEGORY_PALETTE["Travel"]}
 
-# Reference lines (averages, take-home pay) and good or bad changes
-REFERENCE = MUTED
-GOOD = "#2D6A35"
-BAD = "#A1362A"
 CARD_ORDER = ["bmo_cashback", "scotia_momentum", "scotia_scene", "demo_everyday", "demo_grocery"]
 
 GRAPH_CONFIG = {"displaylogo": False, "displayModeBar": False}  # for dcc.Graph(config=...)
 
+# The dark theme. Its panels are DARK["surface"] (also in assets/theme.css).
+# Each step keeps its hue and chroma and moves lightness into the dark band,
+# checked with the dataviz validator against the dark surface: the category
+# palette passes every check (worst neighbouring pair: colour-blind ΔE 9.9,
+# normal vision 16.6; every color at least 3:1), and needs, wants and "not
+# sorted" are a ramp again, lightest first. Colors not listed stay as they are.
+DARK = {"text": "#ECEAE4", "muted": "#A6A29A", "grid": "#2E2C28", "axis": "#4A4740", "surface": "#1B1A18"}
+DARK_STEPS = {
+    CATEGORY_PALETTE["Recreation/entertainment"]: "#8B5FAE",
+    CATEGORY_PALETTE["Shopping"]: "#C49307",
+    CATEGORY_PALETTE["Miscellaneous"]: "#B64F65",
+    NEEDS_COLOR: "#9ABAE6",
+    WANTS_COLOR: "#5B769B",
+    NOT_SORTED_COLOR: "#BEBEBE",  # also the Gray a category can have
+}
 
-def register():
-    """Register the 'ledger' template and make it the default for every chart."""
+
+def on_theme(color, dark):
+    """A series color as it's drawn in the theme: its dark step in the dark one."""
+    return DARK_STEPS.get(color.upper(), color) if dark and isinstance(color, str) else color
+
+
+def paint(color):
+    """
+    A color for an inline style that follows the theme: 'var(--mt-c-8b5fae, #7B4F9D)'.
+    The stylesheet sets the variable to the dark step in the dark theme; otherwise the
+    color itself applies. A color without a dark step comes back unchanged.
+    """
+    if not isinstance(color, str) or color.upper() not in DARK_STEPS:
+        return color
+    return f"var({css_variable(color)}, {color})"
+
+
+def css_variable(color):
+    return f"--mt-c-{color.lstrip('#').lower()}"
+
+
+LIGHT = {"text": TEXT, "muted": MUTED, "grid": GRID, "axis": AXIS, "surface": SURFACE}
+
+
+def _template(ink, palette):
     template = go.layout.Template(pio.templates["plotly_white"])
     template.layout.update(
-        font=dict(family=FONT, size=12, color=TEXT),
-        title=dict(font=dict(size=15, color=TEXT), x=0, xanchor="left", xref="paper"),
-        paper_bgcolor=SURFACE,
-        plot_bgcolor=SURFACE,
-        colorway=PALETTE,
+        font=dict(family=FONT, size=12, color=ink["text"]),
+        title=dict(font=dict(size=15, color=ink["text"]), x=0, xanchor="left", xref="paper"),
+        paper_bgcolor=ink["surface"],
+        plot_bgcolor=ink["surface"],
+        colorway=palette,
         margin=dict(l=64, r=24, t=56, b=48),
         xaxis=dict(
-            showgrid=False, showline=True, linecolor=AXIS, ticks="outside", tickcolor=AXIS, ticklen=4,
-            zeroline=False, tickfont=dict(color=MUTED), title=dict(font=dict(color=MUTED)),
-            showspikes=True, spikemode="across", spikethickness=1, spikecolor=AXIS, spikedash="solid",
+            showgrid=False, showline=True, linecolor=ink["axis"], ticks="outside", tickcolor=ink["axis"], ticklen=4,
+            zeroline=False, tickfont=dict(color=ink["muted"]), title=dict(font=dict(color=ink["muted"])),
+            showspikes=True, spikemode="across", spikethickness=1, spikecolor=ink["axis"], spikedash="solid",
         ),
         yaxis=dict(
-            showgrid=True, gridcolor=GRID, showline=False, zeroline=True, zerolinecolor=AXIS,
-            tickfont=dict(color=MUTED), title=dict(font=dict(color=MUTED)),
+            showgrid=True, gridcolor=ink["grid"], showline=False, zeroline=True, zerolinecolor=ink["axis"],
+            tickfont=dict(color=ink["muted"]), title=dict(font=dict(color=ink["muted"])),
         ),
-        legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color=TEXT), title=dict(font=dict(color=MUTED))),
-        hoverlabel=dict(bgcolor=SURFACE, bordercolor=AXIS, font=dict(family=FONT, color=TEXT, size=12)),
+        legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color=ink["text"]), title=dict(font=dict(color=ink["muted"]))),
+        hoverlabel=dict(bgcolor=ink["surface"], bordercolor=ink["axis"],
+                        font=dict(family=FONT, color=ink["text"], size=12)),
         bargap=0.3,
     )
     template.data.scatter = [go.Scatter(line=dict(width=2), marker=dict(size=8))]
     template.data.bar = [go.Bar(marker=dict(line=dict(width=0)))]
-    pio.templates["ledger"] = template
+    return template
+
+
+def register():
+    """Register the 'ledger' and 'ledger-dark' templates, and make 'ledger' the default for every chart."""
+    pio.templates["ledger"] = _template(LIGHT, PALETTE)
+    pio.templates["ledger-dark"] = _template(DARK, [on_theme(c, True) for c in PALETTE])
     pio.templates.default = "ledger"
+
+
+def is_dark(theme):
+    """The theme the page reports ('light' or 'dark', from the mt-theme store) as a flag."""
+    return theme == "dark"
 
 
 def bar_gap(slots):
@@ -76,7 +126,8 @@ def bar_gap(slots):
     return max(0.3, 1 - MAX_BAR_PX * slots / TYPICAL_PLOT_PX)
 
 
-def monthly_columns(totals, by, order, colors, names=None, reference=None, unfinished=(), height=340):
+def monthly_columns(totals, by, order, colors, names=None, reference=None, unfinished=(), height=340,
+                    dark=False):
     """
     Spending per month as stacked columns, one series per value of `by`,
     with a dashed reference line if given (an average, or take-home pay).
@@ -93,13 +144,15 @@ def monthly_columns(totals, by, order, colors, names=None, reference=None, unfin
         colors (dict): Series -> color.
         names (dict): Series -> the name to show, where it differs.
         reference (tuple): (label, amount) for the dashed line.
-        unfinished: Months that aren't complete (pd.Period or timestamps), drawn lighter.
+        unfinished: Months that aren't complete (pd.Period or timestamps), drawn faded.
         height (int): In pixels.
+        dark (bool): Draw it for the dark theme.
     """
+    ink = DARK if dark else LIGHT
     names = names or {}
     months = sorted(totals["Month"].unique())
-    lighter = {pd.Period(month, freq="M") for month in unfinished}
-    opacity = [0.45 if pd.Period(month, freq="M") in lighter else 1.0 for month in months]
+    faded = {pd.Period(month, freq="M") for month in unfinished}
+    opacity = [0.45 if pd.Period(month, freq="M") in faded else 1.0 for month in months]
 
     fig = go.Figure()
     for value in order:
@@ -109,7 +162,7 @@ def monthly_columns(totals, by, order, colors, names=None, reference=None, unfin
             y=[amount if amount != 0 else None for amount in series],
             name=names.get(value, value),
             customdata=[value] * len(months),
-            marker=dict(color=colors[value], opacity=opacity, line=dict(color=SURFACE, width=2)),
+            marker=dict(color=on_theme(colors[value], dark), opacity=opacity, line=dict(color=ink["surface"], width=2)),
             hovertemplate="<b>%{y:$,.0f}</b>  %{fullData.name}<extra></extra>",
         )
 
@@ -123,7 +176,7 @@ def monthly_columns(totals, by, order, colors, names=None, reference=None, unfin
 
     if reference is not None:
         label, amount = reference
-        fig.add_hline(y=amount, layer="above", line=dict(color=REFERENCE, width=1.5, dash="6px,4px"))
+        fig.add_hline(y=amount, layer="above", line=dict(color=ink["muted"], width=1.5, dash="6px,4px"))
         fig.add_scatter(
             x=months, y=[amount] * len(months), name=label, mode="markers", showlegend=False,
             marker=dict(size=1, color="rgba(0,0,0,0)"),
@@ -131,6 +184,7 @@ def monthly_columns(totals, by, order, colors, names=None, reference=None, unfin
         )
 
     fig.update_layout(
+        template="ledger-dark" if dark else "ledger",
         height=height,
         barmode="relative",  # refunds larger than the month's spending go below zero
         barcornerradius=4,
@@ -144,16 +198,17 @@ def monthly_columns(totals, by, order, colors, names=None, reference=None, unfin
     return fig
 
 
-def empty_figure(message, height=320):
+def empty_figure(message, height=320, dark=False):
     """A chart with no data that shows a short message instead."""
     fig = go.Figure()
     fig.update_layout(
+        template="ledger-dark" if dark else "ledger",
         height=height,
         xaxis=dict(visible=False),
         yaxis=dict(visible=False),
         annotations=[dict(
             text=message, x=0.5, y=0.5, xref="paper", yref="paper",
-            showarrow=False, font=dict(color=MUTED, size=14),
+            showarrow=False, font=dict(color=(DARK if dark else LIGHT)["muted"], size=14),
         )],
     )
     return fig

@@ -1,6 +1,6 @@
 """
-The Settings page: categories and their budgets, trips, rules, merchant
-names, copies, and the categorizer's threshold and backtest.
+The Settings page: categories and their budgets, trips, tags, rules,
+merchant names, copies, and the categorizer's threshold and backtest.
 
 Every callback that changes data checks on the server that changes can be
 saved (in the demo, that the visitor has a sandbox), since a request can be
@@ -14,14 +14,14 @@ from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
 from config import settings
-from core import categorize, db, duplicates, merging, repo, trips
+from core import categorize, db, duplicates, merging, repo, tags, trips
 from core.categorize import backtest
 from core.parsers import CARD_NAMES, card_label
 from core.parsers.common import DEMO_CARDS
 from core.score import TARGET_SETTING
 from .components import (
     backtest_result, categories_table, categorizer_status, color_options, copies_body, merchant_names_body,
-    next_color, rules_table, score_now, trips_table,
+    next_color, rules_table, score_now, tags_table, trips_table,
 )
 
 HIDDEN = {"display": "none"}
@@ -257,12 +257,12 @@ def trip_spending():
     found = repo.trips()
     if found.empty:
         return {}
-    df = trips.apply(repo.load_transactions(), found, repo.categories())
+    df = trips.apply(repo.load_transactions(spending=True), found, repo.categories())
     moved = df[df[trips.MOVED_FROM].notna()]
     out = {}
     for trip in found.itertuples(index=False):
         days = moved[(moved["Date"] >= pd.Timestamp(trip.first_day)) & (moved["Date"] <= pd.Timestamp(trip.last_day))]
-        out[trip.id] = (len(days), float(days["Amount"].sum()))
+        out[trip.id] = (days["id"].nunique(), float(days["Amount"].sum()))
     return out
 
 
@@ -311,6 +311,81 @@ def delete_trip(_clicks):
     except PermissionError as e:
         return no_update, message(str(e), ok=False)
     return trips_refreshed(), message("Deleted the trip. Its days count as everyday spending again.")
+
+
+# ---------- Tags ----------
+
+def tags_refreshed():
+    found = tags.tags()
+    return tags_table(found, repo.writable()), found["name"].tolist()
+
+
+@callback(
+    Output("tags-message", "children", allow_duplicate=True),
+    Input({"type": "tag-left-out", "tag": ALL}, "value"),
+    prevent_initial_call=True,
+)
+def tag_left_out(_values):
+    trigger = ctx.triggered_id
+    if not repo.writable() or not isinstance(trigger, dict):
+        raise PreventUpdate
+    left_out = bool(ctx.triggered[0]["value"])
+    current = tags.tags().set_index("name")["left_out"]
+    if trigger["tag"] not in current or bool(current[trigger["tag"]]) == left_out:
+        raise PreventUpdate  # the table was redrawn, nothing was switched
+    try:
+        tags.set_left_out(trigger["tag"], left_out)
+    except (ValueError, PermissionError) as e:
+        return message(str(e), ok=False)
+    if left_out:
+        return message(f"{trigger['tag']} is left out of your spending now: totals, budgets and the eating-out "
+                       "score don't count it.")
+    return message(f"{trigger['tag']} counts as your spending again.")
+
+
+@callback(
+    Output("tags-table", "children", allow_duplicate=True),
+    Output("tag-rename-from", "options", allow_duplicate=True),
+    Output("tags-message", "children", allow_duplicate=True),
+    Input({"type": "tag-delete", "tag": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def delete_tag(_clicks):
+    if not repo.writable() or not isinstance(ctx.triggered_id, dict) or not ctx.triggered[0]["value"]:
+        raise PreventUpdate
+    name = ctx.triggered_id["tag"]
+    try:
+        used = tags.delete(name)
+    except (ValueError, PermissionError) as e:
+        return no_update, no_update, message(str(e), ok=False)
+    return (*tags_refreshed(),
+            message(f"Deleted {name}" + (f" from {_plural(used, 'transaction')}." if used else ".")))
+
+
+@callback(
+    Output("tags-table", "children", allow_duplicate=True),
+    Output("tag-rename-from", "options", allow_duplicate=True),
+    Output("tags-message", "children", allow_duplicate=True),
+    Output("tag-rename-from", "value"),
+    Output("tag-rename-to", "value"),
+    Input("tag-rename", "n_clicks"),
+    State("tag-rename-from", "value"),
+    State("tag-rename-to", "value"),
+    prevent_initial_call=True,
+)
+def rename_tag(n_clicks, name, new_name):
+    if not repo.writable() or not n_clicks:
+        raise PreventUpdate
+    if not name:
+        return no_update, no_update, message("Choose the tag to rename.", ok=False), no_update, no_update
+    before = set(tags.names())
+    try:
+        now = tags.rename(name, new_name or "")
+    except (ValueError, PermissionError) as e:
+        return no_update, no_update, message(str(e), ok=False), no_update, no_update
+    merged = now in before and now.lower() != name.lower()
+    text = f"Put {name} together with {now}." if merged else f"Renamed {name} to {now}."
+    return (*tags_refreshed(), message(text), None, "")
 
 
 # ---------- Merchant names (your own data only) ----------

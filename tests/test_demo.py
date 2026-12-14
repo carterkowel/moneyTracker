@@ -195,6 +195,10 @@ def test_the_template(demo_folder):
         categories = conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
         budgets = dict(conn.execute("SELECT name, budget_cents / 100 FROM categories WHERE budget_cents IS NOT NULL"))
         trips = conn.execute("SELECT name, first_day, last_day FROM trips ORDER BY first_day").fetchall()
+        gifts = conn.execute("SELECT MIN(t.date), COUNT(*) FROM transaction_tags tt JOIN transactions t "
+                             "ON t.id = tt.transaction_id WHERE tt.tag = 'Gifts'").fetchone()
+        parts = conn.execute("SELECT t.description_raw, t.amount_cents, t.category, s.category, s.amount_cents "
+                             "FROM splits s JOIN transactions t ON t.id = s.transaction_id ORDER BY s.id").fetchall()
     finally:
         conn.close()
     expected = generator.transactions(generator.first_day(TODAY), bank.starting_data_end(TODAY))
@@ -205,6 +209,12 @@ def test_the_template(demo_folder):
     # The generator's trips that fall inside the data
     assert trips == [("Seattle", "2025-07-10", "2025-07-13"), ("Whistler weekend", "2026-02-14", "2026-02-15"),
                      ("Seattle", "2026-07-10", "2026-07-13")]
+    # December's bigger shopping is tagged Gifts; a Costco run and a shared dinner are split
+    assert gifts[0].startswith("2025-12") and gifts[1] >= 3
+    costco, dinner = parts[:2], parts[2:]
+    assert costco[0][0].startswith("COSTCO") and [p[3] for p in costco] == ["Groceries", "Shopping"]
+    assert sum(p[4] for p in costco) == costco[0][1] and costco[0][2] == "Groceries"
+    assert [p[3] for p in dinner] == ["Restaurants", None] and sum(p[4] for p in dinner) == dinner[0][1]
 
     # A new day's template replaces the old one
     newer = sandbox.template(TODAY + dt.timedelta(days=1))

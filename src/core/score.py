@@ -83,13 +83,17 @@ def scored_month(newest, today):
 
 
 def _totals(conn, categories, until):
-    """{first day of month: dollars} for `categories`, up to and including `until`, trips left out."""
+    """
+    {first day of month: dollars} for `categories`, up to and including
+    `until`. Trips, parts of a split someone paid you back for, and tags
+    that are left out aren't counted.
+    """
     if not categories:
         return {}
     marks = ", ".join("?" * len(categories))
     outside, params = trips.sql_outside(conn)
     rows = conn.execute(
-        f"SELECT substr(date, 1, 7), SUM(amount_cents) FROM transactions "
+        f"SELECT substr(date, 1, 7), SUM(amount_cents) FROM ({db.spending_sql(conn)}) "
         f"WHERE category COLLATE NOCASE IN ({marks}) AND date <= ? AND {outside} GROUP BY 1",
         (*categories, until.isoformat(), *params))
     return {dt.date.fromisoformat(month + "-01"): cents / 100 for month, cents in rows}

@@ -20,7 +20,7 @@ def drop_zone(disabled):
             html.Div(f"{accepts}, up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MB each", className="small mt-1"),
         ]),
         className="mt-dropzone",
-        style_active={"borderColor": "#1F3A5F", "borderStyle": "solid", "backgroundColor": "#E8EDF3"},
+        style_active={"borderColor": "var(--mt-accent)", "borderStyle": "solid", "backgroundColor": "var(--mt-accent-soft)"},
         accept=".csv,.pdf",
         max_size=MAX_UPLOAD_BYTES,
         multiple=True,

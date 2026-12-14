@@ -14,8 +14,8 @@ other. Within one such set there are two accounts of what you bought:
 - root.csv's. It doesn't record which statement a transaction came from, so
   names decide. Names that look alike ("EVO CAR SHARE" and "EVOCARSHARE") are
   one purchase printed two ways, and the commonest spelling says how many
-  times it was bought. Names that don't ("EAST WEST MARKET" and "KIN'S FARM")
-  are different purchases.
+  times it was bought. Names that don't ("JJ BEAN" and "PHO HOA") are
+  different purchases.
 - An imported statement's, which lists every purchase on the card that day.
 Whichever account has more purchases is kept whole, root.csv's on a tie, and
 the other is removed. Keeping one account whole means removing the copies
@@ -174,8 +174,8 @@ def mark_checked(date, amount, card):
 def remove(ids):
     """
     Back up the database, then delete these transactions. A category you set
-    on one of them, or a note, moves to the transaction find() keeps in its
-    place.
+    on one of them, a note, its tags and its split move to the transaction
+    find() keeps in its place.
 
     Returns:
         int: How many were deleted.
@@ -205,6 +205,11 @@ def remove(ids):
             if (mine["notes"] or "").strip() and not (theirs["notes"] or "").strip():
                 theirs["notes"] = mine["notes"]
                 conn.execute("UPDATE transactions SET notes = ? WHERE id = ?", (mine["notes"], keep))
+            # Tags go along, and a split if the one kept isn't split itself
+            conn.execute("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag) "
+                         "SELECT ?, tag FROM transaction_tags WHERE transaction_id = ?", (keep, copy))
+            if not conn.execute("SELECT 1 FROM splits WHERE transaction_id = ?", (keep,)).fetchone():
+                conn.execute("UPDATE splits SET transaction_id = ? WHERE transaction_id = ?", (keep, copy))
         deleted = conn.executemany("DELETE FROM transactions WHERE id = ?", [(i,) for i in ids]).rowcount
         db.labels_changed(conn)
     return deleted

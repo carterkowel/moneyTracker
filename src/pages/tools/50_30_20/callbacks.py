@@ -11,7 +11,7 @@ from components.period_filter import MANUAL, period_ids
 from core import repo
 from core.overview import unfinished
 from core.periods import filter_period, monthly_average, monthly_totals
-from core.plot_theme import BUDGET_COLORS, empty_figure, monthly_columns
+from core.plot_theme import BUDGET_COLORS, empty_figure, is_dark, monthly_columns
 from .components import REMEMBERED, split_result
 
 PERIOD = period_ids("budget")
@@ -65,7 +65,7 @@ def card_spending(preset, year, start, end):
         # The user types their own numbers, starting from the ones shown
         return no_update, no_update, False, False
 
-    df = repo.load_transactions()
+    df = repo.load_transactions(spending=True)
     if df.empty:
         return 0, 0, True, True
 
@@ -113,17 +113,19 @@ def show_split(income, needs_cc, housing, needs_other, wants_cc, wants_other, sa
     Input("needs-housing", "value"),
     Input("needs-other", "value"),
     Input("wants-other", "value"),
+    Input("mt-theme", "data"),
 )
-def show_trend(preset, year, start, end, income, housing, needs_other, wants_other):
+def show_trend(preset, year, start, end, income, housing, needs_other, wants_other, theme):
     """Needs and wants per month, stacked, against your take-home pay."""
+    dark = is_dark(theme)
     if preset == MANUAL:
-        return empty_figure("The month-by-month view uses your card data. Pick a period to see it."), []
-    df = repo.load_transactions()
+        return empty_figure("The month-by-month view uses your card data. Pick a period to see it.", dark=dark), []
+    df = repo.load_transactions(spending=True)
     if df.empty:
-        return empty_figure("No transactions yet. Add a statement on the Import page."), []
+        return empty_figure("No transactions yet. Add a statement on the Import page.", dark=dark), []
     rows, months = filter_period(df, preset, year, start, end)
     if len(months) == 0:
-        return empty_figure("No transactions in this period."), []
+        return empty_figure("No transactions in this period.", dark=dark), []
 
     fixed = {"Needs": _number(housing) + _number(needs_other), "Wants": _number(wants_other)}
     parts = []
@@ -134,5 +136,5 @@ def show_trend(preset, year, start, end, income, housing, needs_other, wants_oth
 
     reference = ("Take-home pay", _number(income)) if _number(income) > 0 else None
     figure = monthly_columns(totals, "Part", list(fixed), BUDGET_COLORS, reference=reference,
-                             unfinished=unfinished(months, data_end=df["Date"].max()), height=320)
+                             unfinished=unfinished(months, data_end=df["Date"].max()), height=320, dark=dark)
     return figure, chart_legend([(part, BUDGET_COLORS[part]) for part in fixed], reference)

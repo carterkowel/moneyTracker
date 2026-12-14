@@ -17,6 +17,15 @@
   --mt-accent-soft: #E8EDF3;
   --mt-attention: #FBF3E2; /* rows that need a look, e.g. uncategorized */
   --mt-control-border: #8F8B82; /* form fields: at least 3:1 against white and the page */
+  --mt-hairline: #ECEAE4; /* rules between rows, and empty meter tracks */
+  --mt-accent-border: #C9D4E2;
+  --mt-on-accent: #FFFFFF; /* text on a filled accent button */
+  --mt-row-hover: rgba(31, 58, 95, 0.04);
+  --mt-good: #2D6A35;
+  --mt-bad: #A1362A;
+  --mt-warn: #8A5300; /* amber text, 4.5:1 on white */
+  --mt-whatif-bg: #FBF1DA;
+  --mt-whatif-text: #6B4A00;
   --mt-radius: 6px;
   --mt-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
@@ -35,6 +44,54 @@
   --bs-primary: #1F3A5F;
   --bs-primary-rgb: 31, 58, 95;
   --bs-focus-ring-color: rgba(31, 58, 95, 0.25);
+}
+
+/*
+ * The dark theme: the same look on a warm near-black. components/theme.py sets
+ * <html data-bs-theme="dark">. Text and accents keep at least 4.5:1 on the
+ * panels, form borders 3:1. Charts are drawn with core/plot_theme.py's DARK;
+ * the --mt-c- variables are its DARK_STEPS, for colors in the page's HTML
+ * (plot_theme.paint), and a test keeps the two the same.
+ */
+:root[data-bs-theme="dark"] {
+  --mt-bg: #121110;
+  --mt-surface: #1B1A18;
+  --mt-surface-muted: #23221F;
+  --mt-border: #33312C;
+  --mt-border-strong: #45423B;
+  --mt-hairline: #2E2C28;
+  --mt-text: #ECEAE4;
+  --mt-muted: #A6A29A;
+  --mt-accent: #9ABAE6;
+  --mt-accent-hover: #B4CDEE;
+  --mt-accent-soft: #22303F;
+  --mt-accent-border: #34485F;
+  --mt-on-accent: #12233A;
+  --mt-attention: #2E2716;
+  --mt-control-border: #7A766E;
+  --mt-row-hover: rgba(154, 186, 230, 0.06);
+  --mt-good: #74B27A;
+  --mt-bad: #EC8A76;
+  --mt-warn: #E0AE55;
+  --mt-whatif-bg: #3A2E14;
+  --mt-whatif-text: #E0AE55;
+
+  --bs-primary: #9ABAE6;
+  --bs-primary-rgb: 154, 186, 230;
+  --bs-link-color-rgb: 154, 186, 230;
+  --bs-link-hover-color-rgb: 180, 205, 238;
+  --bs-focus-ring-color: rgba(154, 186, 230, 0.35);
+  --bs-secondary-bg: var(--mt-surface-muted);
+  --bs-tertiary-bg: var(--mt-surface-muted);
+  --bs-danger-rgb: 236, 138, 118;
+  --bs-success-rgb: 116, 178, 122;
+
+  --mt-c-7b4f9d: #8B5FAE; /* Recreation/entertainment */
+  --mt-c-d4a017: #C49307; /* Shopping */
+  --mt-c-a8435a: #B64F65; /* Miscellaneous */
+  --mt-c-1f3a5f: #9ABAE6; /* needs */
+  --mt-c-7f9cc2: #5B769B; /* wants */
+  --mt-c-6e6e6e: #BEBEBE; /* not sorted, and the Gray a category can have */
 }
 
 body {
@@ -61,9 +118,37 @@ hr {
   outline-offset: 2px;
 }
 
-/* Navigation: a white bar with a hairline, not a dark band */
+/* Navigation: a bar the color of the panels, with a hairline, not a dark band */
 .mt-navbar {
+  background: var(--mt-surface);
   border-bottom: 1px solid var(--mt-border);
+}
+/* The theme menu is an icon in the bar, and has its name in a phone's opened menu */
+.mt-theme-label {
+  margin-left: 0.5rem;
+}
+@media (min-width: 768px) {
+  .mt-theme-label {
+    border: 0;
+    clip: rect(0, 0, 0, 0);
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+}
+/* Menus: the choice in use is marked quietly, not in Bootstrap's bright blue */
+.dropdown-menu {
+  --bs-dropdown-bg: var(--mt-surface);
+  --bs-dropdown-border-color: var(--mt-border-strong);
+  --bs-dropdown-link-color: var(--mt-text);
+  --bs-dropdown-link-hover-color: var(--mt-text);
+  --bs-dropdown-link-hover-bg: var(--mt-surface-muted);
+  --bs-dropdown-link-active-color: var(--mt-accent);
+  --bs-dropdown-link-active-bg: var(--mt-accent-soft);
 }
 .mt-navbar .navbar-brand {
   color: var(--mt-accent);
@@ -79,6 +164,10 @@ hr {
 
 /* Buttons */
 .btn-primary {
+  --bs-btn-color: var(--mt-on-accent);
+  --bs-btn-hover-color: var(--mt-on-accent);
+  --bs-btn-active-color: var(--mt-on-accent);
+  --bs-btn-disabled-color: var(--mt-on-accent);
   --bs-btn-bg: var(--mt-accent);
   --bs-btn-border-color: var(--mt-accent);
   --bs-btn-hover-bg: var(--mt-accent-hover);
@@ -91,10 +180,10 @@ hr {
 .btn-outline-primary {
   --bs-btn-color: var(--mt-accent);
   --bs-btn-border-color: var(--mt-accent);
-  --bs-btn-hover-color: #FFFFFF;
+  --bs-btn-hover-color: var(--mt-on-accent);
   --bs-btn-hover-bg: var(--mt-accent);
   --bs-btn-hover-border-color: var(--mt-accent);
-  --bs-btn-active-color: #FFFFFF;
+  --bs-btn-active-color: var(--mt-on-accent);
   --bs-btn-active-bg: var(--mt-accent-hover);
   --bs-btn-active-border-color: var(--mt-accent-hover);
   --bs-btn-disabled-color: var(--mt-accent);
@@ -134,7 +223,7 @@ hr {
 .alert-info {
   --bs-alert-bg: var(--mt-accent-soft);
   --bs-alert-color: var(--mt-accent);
-  --bs-alert-border-color: #C9D4E2;
+  --bs-alert-border-color: var(--mt-accent-border);
 }
 
 /* Form fields: white, with a border you can find */
@@ -247,7 +336,7 @@ hr {
   --ag-wrapper-border-radius: var(--mt-radius);
   --ag-border-radius: 4px;
   --ag-accent-color: var(--mt-accent);
-  --ag-row-hover-color: rgba(31, 58, 95, 0.04);
+  --ag-row-hover-color: var(--mt-row-hover);
   --ag-selected-row-background-color: var(--mt-accent-soft);
   --ag-odd-row-background-color: var(--mt-surface);
   --ag-wrapper-border: 1px solid var(--mt-border);
@@ -405,12 +494,12 @@ hr {
 .mt-good,
 .mt-tile-note.mt-good,
 .mt-meter-note.mt-good {
-  color: #2D6A35;
+  color: var(--mt-good);
 }
 .mt-bad,
 .mt-tile-note.mt-bad,
 .mt-meter-note.mt-bad {
-  color: #A1362A;
+  color: var(--mt-bad);
 }
 
 /* A thin bar split into parts, e.g. needs and wants */
@@ -542,7 +631,7 @@ hr {
 }
 .mt-data-table th,
 .mt-data-table td {
-  border-bottom: 1px solid #ECEAE4;
+  border-bottom: 1px solid var(--mt-hairline);
   font-weight: 400;
   padding: 0.5rem 0.75rem;
   text-align: left;
@@ -602,7 +691,7 @@ hr {
   font-weight: 600;
 }
 .mt-meter-track {
-  background: #ECEAE4;
+  background: var(--mt-hairline);
   border-radius: 999px;
   height: 8px;
   position: relative;
@@ -680,8 +769,8 @@ hr {
   padding: 0.125rem 0.625rem;
 }
 .mt-badge-whatif {
-  background: #FBF1DA;
-  color: #6B4A00;
+  background: var(--mt-whatif-bg);
+  color: var(--mt-whatif-text);
 }
 .mt-strong {
   font-weight: 600;
@@ -728,7 +817,7 @@ hr {
 }
 .mt-spend-total {
   align-items: flex-start;
-  border-top: 1px solid #ECEAE4;
+  border-top: 1px solid var(--mt-hairline);
   display: flex;
   font-weight: 600;
   justify-content: space-between;
@@ -778,7 +867,7 @@ hr {
   background: var(--mt-accent-soft);
 }
 .mt-summary {
-  border-top: 1px solid #ECEAE4;
+  border-top: 1px solid var(--mt-hairline);
   display: flex;
   flex-direction: column;
   font-size: 0.875rem;
@@ -812,7 +901,7 @@ hr {
   margin-top: 0.75rem;
 }
 .mt-card-note {
-  border-top: 1px solid #ECEAE4;
+  border-top: 1px solid var(--mt-hairline);
   font-size: 0.8125rem;
   padding: 0.75rem 0;
 }
@@ -839,7 +928,7 @@ hr {
 }
 .mt-custom-item {
   align-items: center;
-  border-top: 1px solid #ECEAE4;
+  border-top: 1px solid var(--mt-hairline);
   display: flex;
   gap: 1rem;
   justify-content: space-between;
@@ -916,7 +1005,7 @@ hr {
 
 /* Amber text for "keep an eye on it": darker than the bar colors, 4.5:1 on white */
 .mt-warn {
-  color: #8A5300;
+  color: var(--mt-warn);
 }
 
 /* Overview: budgets. Per category, a thin bar for each month against its budget, with a tick */
@@ -966,6 +1055,173 @@ hr {
 
 /* Recurring charges */
 .mt-up {
-  color: #A1362A;
+  color: var(--mt-bad);
   white-space: nowrap;
+}
+
+/* The split dialog: a category and an amount for each part */
+.mt-split-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.mt-split-category {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mt-split-amount {
+  flex: 0 0 8rem;
+}
+
+/* A switch that's off: its knob in the muted ink, where Bootstrap's dark one is faint */
+[data-bs-theme="dark"] .form-switch .form-check-input:not(:checked):not(:focus) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23A6A29A'/%3e%3c/svg%3e");
+}
+
+/*
+ * Dash's dropdowns (react-select) and date pickers (react-dates) bring their
+ * own light styles; in the dark theme they take the panels' colors.
+ */
+[data-bs-theme="dark"] .Select-control,
+[data-bs-theme="dark"] .is-open > .Select-control,
+[data-bs-theme="dark"] .Select.is-disabled > .Select-control {
+  background-color: var(--mt-surface);
+  border-color: var(--mt-control-border);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .Select.is-disabled > .Select-control {
+  background-color: var(--mt-surface-muted);
+}
+[data-bs-theme="dark"] .Select-placeholder,
+[data-bs-theme="dark"] .Select--single > .Select-control .Select-placeholder {
+  color: var(--mt-muted);
+}
+[data-bs-theme="dark"] .Select--single > .Select-control .Select-value .Select-value-label,
+[data-bs-theme="dark"] .has-value.Select--single > .Select-control .Select-value .Select-value-label,
+[data-bs-theme="dark"] .Select-input > input {
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .Select-arrow {
+  border-top-color: var(--mt-muted);
+}
+[data-bs-theme="dark"] .is-open .Select-arrow {
+  border-bottom-color: var(--mt-muted);
+}
+[data-bs-theme="dark"] .Select-clear-zone {
+  color: var(--mt-muted);
+}
+[data-bs-theme="dark"] .Select-menu-outer {
+  background-color: var(--mt-surface);
+  border-color: var(--mt-border-strong);
+}
+[data-bs-theme="dark"] .Select-option {
+  background-color: var(--mt-surface);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .Select-option.is-selected {
+  background-color: var(--mt-surface-muted);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .Select-option.is-focused {
+  background-color: var(--mt-accent-soft);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .Select-option.is-disabled,
+[data-bs-theme="dark"] .Select-noresults {
+  color: var(--mt-muted);
+}
+[data-bs-theme="dark"] .Select--multi .Select-value {
+  background-color: var(--mt-accent-soft);
+  border-color: var(--mt-accent-border);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .Select--multi .Select-value-icon {
+  border-right-color: var(--mt-accent-border);
+}
+[data-bs-theme="dark"] .Select--multi .Select-value-icon:hover {
+  background-color: var(--mt-surface-muted);
+  color: var(--mt-text);
+}
+
+[data-bs-theme="dark"] .DateRangePickerInput,
+[data-bs-theme="dark"] .SingleDatePickerInput,
+[data-bs-theme="dark"] .DateInput,
+[data-bs-theme="dark"] .DateInput_input {
+  background-color: var(--mt-surface);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .DateRangePickerInput__withBorder,
+[data-bs-theme="dark"] .SingleDatePickerInput__withBorder {
+  border-color: var(--mt-control-border);
+}
+[data-bs-theme="dark"] .DateInput_input__focused {
+  border-bottom-color: var(--mt-accent);
+}
+[data-bs-theme="dark"] .DateRangePickerInput_arrow_svg,
+[data-bs-theme="dark"] .DayPickerNavigation_svg__horizontal {
+  fill: var(--mt-muted);
+}
+[data-bs-theme="dark"] .DateInput_fangShape {
+  fill: var(--mt-surface);
+}
+[data-bs-theme="dark"] .DateInput_fangStroke {
+  stroke: var(--mt-border-strong);
+}
+[data-bs-theme="dark"] .DayPicker,
+[data-bs-theme="dark"] .DayPicker_transitionContainer,
+[data-bs-theme="dark"] .CalendarMonthGrid,
+[data-bs-theme="dark"] .CalendarMonth {
+  background: var(--mt-surface);
+}
+[data-bs-theme="dark"] .DayPicker__withBorder {
+  box-shadow: 0 0 0 1px var(--mt-border-strong);
+}
+[data-bs-theme="dark"] .CalendarMonth_caption {
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .DayPicker_weekHeader {
+  color: var(--mt-muted);
+}
+[data-bs-theme="dark"] .DayPickerNavigation_button__default {
+  background: var(--mt-surface);
+  border-color: var(--mt-border-strong);
+}
+[data-bs-theme="dark"] .CalendarDay__default {
+  background: var(--mt-surface);
+  border-color: var(--mt-border);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .CalendarDay__default:hover {
+  background: var(--mt-surface-muted);
+  border-color: var(--mt-border-strong);
+  color: var(--mt-text);
+}
+[data-bs-theme="dark"] .CalendarDay__blocked_out_of_range,
+[data-bs-theme="dark"] .CalendarDay__blocked_out_of_range:hover {
+  background: var(--mt-surface);
+  color: var(--mt-border-strong);
+}
+/*
+ * In both themes, the days you pick are in the accent, not react-dates' teal.
+ * .CalendarDay twice, so these outrank the dark theme's plain days above.
+ */
+.CalendarDay.CalendarDay__selected_span,
+.CalendarDay.CalendarDay__hovered_span,
+.CalendarDay.CalendarDay__hovered_span:hover {
+  background: var(--mt-accent-soft);
+  border-color: var(--mt-accent-border);
+  color: var(--mt-text);
+}
+.CalendarDay.CalendarDay__selected,
+.CalendarDay.CalendarDay__selected:hover,
+.CalendarDay.CalendarDay__selected_span:hover {
+  background: var(--mt-accent);
+  border-color: var(--mt-accent);
+  color: var(--mt-on-accent);
+}
+.DayPickerKeyboardShortcuts_show__bottomRight::before {
+  border-right-color: var(--mt-accent);
+}
+.DayPickerKeyboardShortcuts_showSpan {
+  color: var(--mt-on-accent);
 }

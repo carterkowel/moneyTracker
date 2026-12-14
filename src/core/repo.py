@@ -56,32 +56,49 @@ def _placeholders(values):
 
 # ---------- Reading ----------
 
-def load_transactions():
+def load_transactions(spending=False):
     """
     Every transaction, newest first.
+
+    Args:
+        spending (bool): Your spending instead, for totals: a split
+            transaction is a row per part, with the part's amount and
+            category, and parts someone paid you back for, and transactions
+            with a tag that's left out, aren't there (db.spending_sql). The
+            id is still the transaction's.
 
     Returns:
         pd.DataFrame: Columns id, Date (datetime), Amount (dollars), Description,
         Merchant, Card, Category, Necessity, Source (who set the category),
-        Confidence, Reason and Notes.
+        Confidence, Reason, Notes, Tags (A to Z, joined with ", "; "" for
+        none), Parts (how many parts it's split into; 0 if it isn't) and Part
+        (the part's id; NaN for a transaction that isn't split).
     """
     with db.connect() as conn:
+        source = db.spending_sql(conn) if spending else "SELECT *, NULL AS part FROM transactions"
         df = pd.read_sql_query(
-            """
+            f"""
             SELECT t.id, t.date AS Date, t.amount_cents, t.description_raw AS Description,
                    t.merchant AS Merchant, t.card AS Card, t.category AS Category,
                    c.necessity AS Necessity, t.category_source AS Source, t.confidence AS Confidence,
-                   t.reason AS Reason, t.notes AS Notes
-            FROM transactions t LEFT JOIN categories c ON c.name = t.category
-            ORDER BY t.date DESC, t.id DESC
+                   t.reason AS Reason, t.notes AS Notes, t.part AS Part
+            FROM ({source}) t LEFT JOIN categories c ON c.name = t.category
+            ORDER BY t.date DESC, t.id DESC, t.part
             """,
             conn,
         )
+        tagged = pd.read_sql_query("SELECT transaction_id, tag FROM transaction_tags ORDER BY tag COLLATE NOCASE",
+                                   conn)
+        split = dict(conn.execute("SELECT transaction_id, COUNT(*) FROM splits GROUP BY transaction_id").fetchall())
     df["Date"] = pd.to_datetime(df["Date"], format="%Y-%m-%d")
     df.insert(2, "Amount", df.pop("amount_cents").astype("float64") / 100)
     df["Category"] = df["Category"].fillna(UNCATEGORIZED)
     df["Necessity"] = df["Necessity"].fillna(UNKNOWN_NECESSITY)
     df["Confidence"] = df["Confidence"].astype("float64")
+    df["Part"] = df["Part"].astype("float64")
+    joined = tagged.groupby("transaction_id")["tag"].agg(", ".join)
+    df.insert(df.columns.get_loc("Part"), "Tags", df["id"].map(joined).fillna("").astype(str))
+    df.insert(df.columns.get_loc("Part"), "Parts", df["id"].map(split).fillna(0).astype(int))
     return df
 
 
@@ -108,7 +125,8 @@ def category_usage():
         return pd.read_sql_query(
             """
             SELECT c.name, c.necessity, c.color, c.budget_cents / 100.0 AS budget,
-                   (SELECT COUNT(*) FROM transactions t WHERE t.category = c.name) AS transactions,
+                   (SELECT COUNT(*) FROM transactions t WHERE t.category = c.name
+                       OR t.id IN (SELECT s.transaction_id FROM splits s WHERE s.category = c.name)) AS transactions,
                    (SELECT COUNT(*) FROM rules r WHERE r.category = c.name) AS rules
             FROM categories c ORDER BY c.sort_order, c.name
             """,
@@ -396,15 +414,26 @@ def undo_import(batch_id):
 # ---------- Editing ----------
 
 def snapshot(ids):
-    """The current state of some transactions, for restore() to put back."""
+    """
+    The current state of some transactions, for restore() to put back: their
+    columns, with "splits" ([category, cents] for each part) and "tags".
+    """
     ids = [int(i) for i in ids]
     if not ids:
         return []
     with db.connect() as conn:
-        rows = conn.execute(
-            f"SELECT {', '.join(SNAPSHOT_COLUMNS)} FROM transactions WHERE id IN ({_placeholders(ids)})", ids
-        ).fetchall()
-    return [dict(row) for row in rows]
+        rows = [dict(row) for row in conn.execute(
+            f"SELECT {', '.join(SNAPSHOT_COLUMNS)} FROM transactions WHERE id IN ({_placeholders(ids)})", ids)]
+        parts, tagged = collections.defaultdict(list), collections.defaultdict(list)
+        for row in conn.execute(f"SELECT transaction_id, category, amount_cents FROM splits "
+                                f"WHERE transaction_id IN ({_placeholders(ids)}) ORDER BY id", ids):
+            parts[row[0]].append([row[1], row[2]])
+        for row in conn.execute(f"SELECT transaction_id, tag FROM transaction_tags "
+                                f"WHERE transaction_id IN ({_placeholders(ids)}) ORDER BY tag", ids):
+            tagged[row[0]].append(row[1])
+    for row in rows:
+        row["splits"], row["tags"] = parts[row["id"]], tagged[row["id"]]
+    return rows
 
 
 def restore(saved):
@@ -421,17 +450,31 @@ def restore(saved):
     with db.connect() as conn:
         restored = 0
         for row in saved:
-            restored += conn.execute(
+            found = conn.execute(
                 f"UPDATE transactions SET {', '.join(f'{f} = ?' for f in fields)} WHERE id = ?",
                 (*(row[f] for f in fields), row["id"]),
             ).rowcount
+            restored += found
+            if not found:
+                continue
+            if "splits" in row:
+                conn.execute("DELETE FROM splits WHERE transaction_id = ?", (row["id"],))
+                conn.executemany("INSERT INTO splits (transaction_id, category, amount_cents) VALUES (?, ?, ?)",
+                                 [(row["id"], category, cents) for category, cents in row["splits"]])
+            if "tags" in row:
+                conn.execute("DELETE FROM transaction_tags WHERE transaction_id = ?", (row["id"],))
+                conn.executemany("INSERT OR IGNORE INTO tags (name) VALUES (?)", [(t,) for t in row["tags"]])
+                conn.executemany("INSERT INTO transaction_tags (transaction_id, tag) VALUES (?, ?)",
+                                 [(row["id"], t) for t in row["tags"]])
+        conn.execute("DELETE FROM tags WHERE NOT left_out AND name NOT IN (SELECT tag FROM transaction_tags)")
         db.labels_changed(conn)
     return restored
 
 
 def set_category(ids, category, source="manual", confidence=None, reason=None):
     """
-    Give transactions a category; None or "Uncategorized" clears it.
+    Give transactions a category; None or "Uncategorized" clears it. A split
+    transaction is put back in one piece.
 
     Args:
         ids (list[int]): The transactions.
@@ -470,6 +513,7 @@ def set_category(ids, category, source="manual", confidence=None, reason=None):
             """,
             (name, source, confidence, reason, *ids),
         )
+        conn.execute(f"DELETE FROM splits WHERE transaction_id IN ({_placeholders(ids)})", ids)
         db.labels_changed(conn)
     return before
 
@@ -552,8 +596,10 @@ def _validated(row, names):
 def update_transactions(rows):
     """
     Save edits to transactions. Rows are matched by id, and only fields that
-    changed are written. Changing a category marks it as set by hand. The
-    database is backed up first if anything changed.
+    changed are written. Changing a category marks it as set by hand, and
+    puts a split transaction back in one piece. The amount of a split one
+    can't change: its parts add up to it. The database is backed up first if
+    anything changed.
 
     Args:
         rows (list[dict]): Rows with id and any of Date, Amount, Description,
@@ -579,6 +625,7 @@ def update_transactions(rows):
                 "SELECT id, date, amount_cents, description_raw, merchant, card, category, notes FROM transactions"
             )
         }
+        split = {row[0] for row in conn.execute("SELECT DISTINCT transaction_id FROM splits")}
         updates = []
         for row in rows:
             row_id = int(row["id"]) if str(row.get("id", "")).isdigit() else None
@@ -588,6 +635,9 @@ def update_transactions(rows):
                 field: value for field, value in _validated(row, names).items()
                 if value != current[row_id][field]
             }
+            if "amount_cents" in changes and row_id in split:
+                raise ValueError("This transaction is split, so its amount has to match its parts. Change the "
+                                 "split, or put it back in one piece, first.")
             if "category" in changes:
                 changes.update(category_source="manual" if changes["category"] else None, confidence=None, reason=None)
             if changes:
@@ -601,6 +651,8 @@ def update_transactions(rows):
         for transaction_id, changes in updates:
             assignments = ", ".join(f"{field} = ?" for field in changes)  # field names are ours, not user input
             conn.execute(f"UPDATE transactions SET {assignments} WHERE id = ?", (*changes.values(), transaction_id))
+            if "category" in changes:
+                conn.execute("DELETE FROM splits WHERE transaction_id = ?", (transaction_id,))
         db.labels_changed(conn)
     return len(updates)
 
@@ -676,6 +728,7 @@ def update_category(name, new_name, necessity, color):
                      (new_name, necessity, color, old))
         # Names match ignoring case, so a change of case alone doesn't cascade by itself
         conn.execute("UPDATE transactions SET category = ? WHERE category = ?", (new_name, old))
+        conn.execute("UPDATE splits SET category = ? WHERE category = ?", (new_name, old))
         conn.execute("UPDATE rules SET category = ? WHERE category = ?", (new_name, old))
         db.labels_changed(conn)
     return new_name
@@ -705,6 +758,7 @@ def merge_category(name, into):
     db.backup("merge")
     with db.connect() as conn:
         moved = conn.execute("UPDATE transactions SET category = ? WHERE category = ?", (target, source)).rowcount
+        conn.execute("UPDATE splits SET category = ? WHERE category = ?", (target, source))
         conn.execute("UPDATE rules SET category = ? WHERE category = ?", (target, source))
         conn.execute("DELETE FROM categories WHERE name = ?", (source,))
         db.labels_changed(conn)
@@ -725,7 +779,8 @@ def delete_category(name):
         target = names.get(clean_text(name).lower())
         if target is None:
             raise ValueError(f"'{name}' isn't one of your categories.")
-        used = conn.execute("SELECT COUNT(*) FROM transactions WHERE category = ?", (target,)).fetchone()[0]
+        used = conn.execute("SELECT COUNT(*) FROM transactions WHERE category = ? OR id IN "
+                            "(SELECT transaction_id FROM splits WHERE category = ?)", (target, target)).fetchone()[0]
         if used:
             raise ValueError(f"{used} transaction{'s use' if used != 1 else ' uses'} '{target}'. "
                              "Merge it into another category instead.")
@@ -887,7 +942,11 @@ def delete_rule(rule_id):
 # ---------- Export ----------
 
 def export_csv():
-    """Every transaction as CSV text, newest first."""
+    """Every transaction as CSV text, newest first, with its tags and, if it's split, its parts."""
+    from core import splits  # splits imports this module
     df = load_transactions()
     df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
-    return df[["Date", "Amount", "Description", "Card", "Category", "Necessity", "Notes"]].to_csv(index=False)
+    parts = splits.all_parts()
+    df["Split"] = df["id"].map(lambda i: splits.describe(parts[i]) if i in parts else "")
+    return df[["Date", "Amount", "Description", "Card", "Category", "Necessity", "Tags", "Split",
+               "Notes"]].to_csv(index=False)

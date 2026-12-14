@@ -1,9 +1,9 @@
-"""The pieces of the Transactions page: the review queue, the table, and the details dialog."""
+"""The pieces of the Transactions page: the review queue, the table, and the dialogs for details, tags and splits."""
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
 from components.grid import MONEY, grid, how_label
-from core import merchant
+from core import merchant, splits
 from core.fmt import money
 from core.parsers import card_label
 from core.repo import UNCATEGORIZED
@@ -13,7 +13,15 @@ VIEWS = [
     {"label": "All transactions", "value": "all"},
     {"label": "To review", "value": "review"},
     {"label": "Uncategorized", "value": "uncategorized"},
+    {"label": "Split", "value": "split"},
 ]
+TAG_VIEW = "tag:"  # then the tag's name
+HIDDEN = {"display": "none"}
+
+
+def view_options(tag_names):
+    """The views: VIEWS, then one per tag."""
+    return VIEWS + [{"label": f"Tagged {name}", "value": TAG_VIEW + name} for name in tag_names]
 
 
 def _plural(n, word, plural=None):
@@ -22,22 +30,35 @@ def _plural(n, word, plural=None):
 
 # ---------- The table ----------
 
-def grid_rows(df, review_ids):
-    """Transactions as table rows. `review_ids` marks the ones to review."""
+def grid_rows(df, review_ids, parts):
+    """
+    Transactions as table rows. `review_ids` marks the ones to review;
+    `parts` (splits.all_parts()) shows a split one's categories.
+    """
     review = set(review_ids)
-    return [{
-        "id": str(row.id),
-        "Date": f"{row.Date:%Y-%m-%d}",
-        "Description": row.Description,
-        "Amount": row.Amount,
-        "Card": card_label(row.Card),
-        "Category": row.Category,
-        "Necessity": row.Necessity,
-        "How": how_label(row.Source, row.Confidence),
-        "Why": row.Reason if isinstance(row.Reason, str) else "",
-        "Notes": row.Notes if isinstance(row.Notes, str) else "",
-        "review": row.id in review,
-    } for row in df.itertuples()]
+    rows = []
+    for row in df.itertuples():
+        split = parts.get(row.id)
+        rows.append({
+            "id": str(row.id),
+            "Date": f"{row.Date:%Y-%m-%d}",
+            "Description": row.Description,
+            "Amount": row.Amount,
+            "Card": card_label(row.Card),
+            "Category": " + ".join(dict.fromkeys(c or splits.PAID_BACK for c, _ in split)) if split else row.Category,
+            "Necessity": row.Necessity,
+            "How": "Split" if split else how_label(row.Source, row.Confidence),
+            "Why": splits.describe(split) if split else (row.Reason if isinstance(row.Reason, str) else ""),
+            "Tags": row.Tags,
+            "Notes": row.Notes if isinstance(row.Notes, str) else "",
+            "review": row.id in review,
+            "split": bool(split),
+        })
+    return rows
+
+
+def _has_tag(tags_text, name):
+    return name.lower() in (t.lower() for t in tags_text.split(", ")) if tags_text else False
 
 
 def in_view(df, view, review_ids):
@@ -46,6 +67,10 @@ def in_view(df, view, review_ids):
         return df[df["id"].isin(order)].sort_values("id", key=lambda s: s.map(order))
     if view == "uncategorized":
         return df[df["Category"] == UNCATEGORIZED]
+    if view == "split":
+        return df[df["Parts"] > 0]
+    if isinstance(view, str) and view.startswith(TAG_VIEW):
+        return df[df["Tags"].map(lambda text: _has_tag(text, view[len(TAG_VIEW):]))]
     return df
 
 
@@ -56,11 +81,14 @@ def transactions_grid(rows, category_names, editable, search=""):
         {"field": "Amount", "type": "rightAligned", "valueFormatter": MONEY, "width": 120,
          "filter": "agNumberColumnFilter"},
         {"field": "Card", "width": 150},
-        {"field": "Category", "flex": 1, "minWidth": 180, "editable": editable,
+        # A split one's categories are changed in the Split dialog
+        {"field": "Category", "flex": 1, "minWidth": 180,
+         "editable": {"function": "!params.data.split"} if editable else False,
          "cellEditor": "agSelectCellEditor", "cellEditorParams": {"values": [*category_names, UNCATEGORIZED]},
-         "cellClass": "mt-editable" if editable else None},
+         "cellClassRules": {"mt-editable": "!params.data.split"} if editable else None},
         {"field": "Necessity", "headerName": "Needs / wants", "width": 135},
         {"field": "How", "headerName": "From", "width": 135, "tooltipField": "Why"},
+        {"field": "Tags", "width": 150, "tooltipField": "Tags"},
         {"field": "Notes", "flex": 1, "minWidth": 150, "editable": editable, "filter": False,
          "cellClass": "mt-editable" if editable else None},
     ]
@@ -168,6 +196,86 @@ def review_panel(df, review_ids, predictions, all_categories, limit, editable):
     if len(review_ids) > len(shown):
         more = dbc.Button(f"Show all {len(review_ids)}", id="review-more", color="link", size="sm")
     return html.Div([header, html.Div(items), more], className="mt-panel")
+
+
+# ---------- Tags ----------
+
+def tag_dialog():
+    """Tags for the ticked transactions: add one, or take one off."""
+    return dbc.Modal([
+        dbc.ModalHeader(dbc.ModalTitle(id="tag-title")),
+        dbc.ModalBody([
+            dbc.Label("Add a tag", html_for="tag-name", className="mt-label"),
+            dbc.InputGroup([
+                dbc.Input(id="tag-name", placeholder="e.g. wedding", maxLength=30, list="tag-options"),
+                dbc.Button("Add", id="tag-add", color="primary"),
+            ]),
+            html.Datalist(id="tag-options"),
+            html.Div(id="tag-error", className="text-danger small mt-2"),
+            html.Div(id="tag-current", className="mt-3"),
+        ]),
+        dbc.ModalFooter(dbc.Button("Done", id="tag-close", color="secondary", outline=True)),
+    ], id="tag-dialog", is_open=False)
+
+
+def tags_on(counts, ticked):
+    """
+    The tags on the ticked transactions, each with a button to take it off.
+
+    Args:
+        counts (list[tuple]): (tag, how many of the ticked ones have it).
+        ticked (int): How many transactions are ticked.
+    """
+    if not counts:
+        return html.P("No tags on these yet." if ticked > 1 else "No tags on it yet.",
+                      className="text-secondary small mb-0")
+    return html.Div([
+        html.Div("On these" if ticked > 1 else "On it", className="mt-label"),
+        html.Ul([
+            html.Li([
+                html.Span(name, className="me-2"),
+                html.Span(f"{count} of {ticked}", className="mt-subtle me-2") if ticked > 1 else None,
+                dbc.Button("Remove", id={"type": "tag-remove", "tag": name}, color="link", size="sm",
+                           className="p-0 text-danger"),
+            ], className="mb-1")
+            for name, count in counts
+        ], className="list-unstyled mb-0"),
+    ])
+
+
+# ---------- Splitting one ----------
+
+def split_dialog(category_names):
+    """Parts for one transaction: every row is there from the start, and "Add a part" shows the next."""
+    options = [*category_names, splits.PAID_BACK]
+    rows = [
+        html.Div([
+            html.Div(dcc.Dropdown(id={"type": "split-category", "i": i}, options=options, placeholder="Category"),
+                     className="mt-split-category"),
+            dbc.Input(id={"type": "split-amount", "i": i}, type="number", step=0.01, placeholder="Amount",
+                      className="mt-split-amount"),
+        ], id={"type": "split-row", "i": i}, className="mt-split-row", style=None if i < 2 else HIDDEN)
+        for i in range(splits.MAX_PARTS)
+    ]
+    return dbc.Modal([
+        dbc.ModalHeader(dbc.ModalTitle("Split a transaction")),
+        dbc.ModalBody([
+            html.Div(id="split-summary", className="fw-semibold mb-1"),
+            html.P(["Give each part a category, or ", html.Em(splits.PAID_BACK),
+                    " for a part someone paid you back for, which isn't your spending. Leave one amount empty "
+                    "and it gets what's left."], className="small text-secondary"),
+            html.Div(rows),
+            dbc.Button("Add a part", id="split-more", color="link", size="sm", className="p-0"),
+            html.Div(id="split-left", className="small text-secondary mt-2"),
+            html.Div(id="split-error", className="text-danger small mt-2"),
+        ]),
+        dbc.ModalFooter([
+            dbc.Button("Put back in one piece", id="split-remove", color="link", className="me-auto text-danger",
+                       style=HIDDEN),
+            dbc.Button("Cancel", id="split-cancel", color="secondary", outline=True),
+            dbc.Button("Save", id="split-save", color="primary"),
+        ]),
+    ], id="split-dialog", is_open=False)
 
 
 # ---------- Editing one transaction ----------
