@@ -20,7 +20,7 @@ import pandas as pd
 from config import settings
 from core import merchant
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 KEEP_BACKUPS = 20
 
 # Category colors, in stack and legend order (needs first). Neighbouring colors
@@ -38,12 +38,24 @@ CATEGORY_PALETTE = {
 }
 OTHER_CATEGORY_COLOR = "#6E6E6E"  # for a category that isn't in the palette
 
+# budget_cents: what you'd like to spend in the category a month; NULL for no budget.
+# Days you were away (core/trips.py), first and last day included, as YYYY-MM-DD.
+TRIPS_TABLE = """
+CREATE TABLE trips (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    first_day  TEXT NOT NULL,
+    last_day   TEXT NOT NULL CHECK (last_day >= first_day)
+);
+"""
+
 SCHEMA = """
 CREATE TABLE categories (
-    name        TEXT PRIMARY KEY COLLATE NOCASE,
-    necessity   TEXT NOT NULL CHECK (necessity IN ('Needs', 'Wants')),
-    color       TEXT NOT NULL,
-    sort_order  INTEGER NOT NULL
+    name          TEXT PRIMARY KEY COLLATE NOCASE,
+    necessity     TEXT NOT NULL CHECK (necessity IN ('Needs', 'Wants')),
+    color         TEXT NOT NULL,
+    sort_order    INTEGER NOT NULL,
+    budget_cents  INTEGER CHECK (budget_cents > 0)
 );
 
 -- One row per imported file. Files imported together share a batch_id.
@@ -78,7 +90,7 @@ CREATE TABLE meta (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL
 );
-"""
+""" + TRIPS_TABLE
 
 # amount_cents: purchases are positive, refunds negative.
 # category is NULL for an uncategorized transaction. category_source says who
@@ -213,8 +225,11 @@ def _create_or_upgrade(conn):
             f"{settings.DB_PATH} was made by a newer version of moneyTracker "
             f"(database version {version}; this version reads up to {SCHEMA_VERSION})."
         )
-    elif version == 1:
-        _upgrade_1_to_2(conn)
+    else:
+        if version == 1:
+            _upgrade_1_to_2(conn)
+        if version <= 2:
+            _upgrade_2_to_3(conn)
 
 
 def _upgrade_1_to_2(conn):
@@ -255,6 +270,17 @@ def _upgrade_1_to_2(conn):
     conn.execute("PRAGMA foreign_keys = ON")
     if problems:
         raise RuntimeError(f"Upgrading the database left {len(problems)} broken references. Restore the backup.")
+
+
+def _upgrade_2_to_3(conn):
+    """Version 3 adds a monthly budget to each category, and trips."""
+    conn.executescript(f"""
+        BEGIN;
+        ALTER TABLE categories ADD COLUMN budget_cents INTEGER CHECK (budget_cents > 0);
+        {TRIPS_TABLE}
+        PRAGMA user_version = 3;
+        COMMIT;
+    """)
 
 
 def fill_merchants(conn):

@@ -106,7 +106,7 @@ def test_a_version_1_database_is_upgraded(data_dir):
                                                                               "SAVE ON FOODS"]
     assert df.loc[3, ["Category", "Source"]].tolist() == ["Uncategorized", None], "no source without a category"
     assert repo.category_names() == ["Groceries", "Pets"], "your categories, not the config's"
-    assert any(name.endswith("-before-upgrade-to-v2.db") for name in os.listdir(settings.BACKUP_DIR))
+    assert any(name.endswith(f"-before-upgrade-to-v{db.SCHEMA_VERSION}.db") for name in os.listdir(settings.BACKUP_DIR))
 
     # Version 2 can do what version 1 couldn't
     rule_id = repo.add_rule("pet store", "Pets")

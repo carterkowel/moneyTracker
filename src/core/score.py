@@ -10,8 +10,9 @@ How it's worked out, with the numbers in config/spending_score.json:
    month when it reaches that month's last week. Statements come in once or
    twice a month, so a finished month is a verdict that holds until the next.
 2. Spent is that month's total in the score's categories (Restaurants), with
-   refunds taken off. Travel, groceries and everything else are left out, so
-   a trip can't make a month look good or bad.
+   refunds taken off. Travel, groceries and everything else are left out, and
+   so are meals on the trips you've added (core/trips.py), so a trip can't
+   make a month look good or bad.
 3. score = on_target_score + (1 - spent / target) / target_share_per_point,
    rounded and kept between 1 and 10. With the defaults, on target is a 7 and
    each 10% of the target under or over moves it a point: 30% under is a 10,
@@ -35,7 +36,7 @@ import sqlite3
 import statistics
 
 from config import settings
-from core import db
+from core import db, trips
 
 CONFIG_FILE = os.path.join(settings.CONFIG_DIR, "spending_score.json")
 TARGET_SETTING = "score_target"
@@ -82,14 +83,15 @@ def scored_month(newest, today):
 
 
 def _totals(conn, categories, until):
-    """{first day of month: dollars} for `categories`, up to and including `until`."""
+    """{first day of month: dollars} for `categories`, up to and including `until`, trips left out."""
     if not categories:
         return {}
     marks = ", ".join("?" * len(categories))
+    outside, params = trips.sql_outside(conn)
     rows = conn.execute(
         f"SELECT substr(date, 1, 7), SUM(amount_cents) FROM transactions "
-        f"WHERE category COLLATE NOCASE IN ({marks}) AND date <= ? GROUP BY 1",
-        (*categories, until.isoformat()))
+        f"WHERE category COLLATE NOCASE IN ({marks}) AND date <= ? AND {outside} GROUP BY 1",
+        (*categories, until.isoformat(), *params))
     return {dt.date.fromisoformat(month + "-01"): cents / 100 for month, cents in rows}
 
 

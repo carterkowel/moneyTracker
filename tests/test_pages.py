@@ -11,11 +11,11 @@ from core import categorize, db, importer, repo
 from core.cards import catalog as card_catalog
 from core.plot_theme import NEEDS_COLOR, NEUTRAL, NOT_SORTED_COLOR, WANTS_COLOR
 from support import (
-    BMO_CSV, SCOTIA_CSV, data_url, find_props, id_key, make_pdf, text_of, texts, values, write_root_csv,
+    BMO_CSV, SCOTIA_CSV, data_url, find_props, id_key, make_pdf, text_of, texts, transactions, values, write_root_csv,
     year_of_data,
 )
 
-PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20"]
+PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20", "/tools/recurring"]
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOWN, INLINE, HIDDEN = {"display": "block"}, {"display": "inline-block"}, {"display": "none"}
 NO_DATA = "No transactions yet. Upload a statement to get started."
@@ -1031,3 +1031,110 @@ def test_budget_remembers_what_you_typed(client):
     out = client.call(("budget-saved", "data"), {("budget-saved", "data"): typed}, output="budget-saved.data")
     assert "budget-saved" not in out
     assert {k: out[k]["value"] for k in typed} == typed
+
+
+# ---------- Trips, budgets, eating out (Phase 7) ----------
+
+SIX_MONTHS = [{"name": "s.csv", "sha256": "s", "card": "scotia_scene",
+               "period_start": "2026-06-01", "period_end": "2026-12-10"}]
+
+
+def six_months_of_eating_out():
+    rows = []
+    for month in range(6, 12):
+        rows += [(f"2026-{month:02d}-06", 150.0, "JJ BEAN", "scotia_scene", "Restaurants"),
+                 (f"2026-{month:02d}-13", 250.0, "PHO HOA", "scotia_scene", "Restaurants"),
+                 (f"2026-{month:02d}-14", 300.0, "SAFEWAY", "scotia_scene", "Groceries")]
+    rows += [("2026-11-21", 100.0, "PIKE PLACE CHOWDER", "scotia_scene", "Restaurants"),
+             ("2026-12-04", 120.0, "JJ BEAN", "scotia_scene", "Restaurants"),
+             ("2026-12-10", 20.0, "SAFEWAY", "scotia_scene", "Groceries")]
+    repo.import_transactions(SIX_MONTHS, transactions(rows))
+
+
+def add_trip(client, name, first, last):
+    return client.call(("trip-add", "n_clicks"), {
+        ("trip-add", "n_clicks"): 1, ("trip-name", "value"): name,
+        ("trip-dates", "start_date"): first, ("trip-dates", "end_date"): last,
+    })
+
+
+def test_trips_and_budgets_in_settings_and_on_the_overview(client, data_dir):
+    six_months_of_eating_out()
+
+    assert "No budgets yet." in words(overview(client, year=2026)["ov-budgets"]["children"])
+    out = add_trip(client, "Seattle", "2026-11-20", "2026-11-22")
+    assert message_of(out, "trips-message") == ["Added Seattle. 1 transaction on those days now counts as travel."]
+    assert table_rows(out["trips-table"]["children"]) == [["Seattle", "Nov 20–22, 2026", "1 transaction · $100", "Delete"]]
+    out = add_trip(client, "", "2026-11-20", None)
+    assert message_of(out, "trips-message") == ["Give the trip a name, such as where you went."]
+
+    out = edit_category(client, "Restaurants")
+    assert out["category-budget"]["value"] is None
+    out = client.call(("category-save", "n_clicks"), {
+        ("category-save", "n_clicks"): 1, ("category-editing", "data"): "Restaurants",
+        ("category-name", "value"): "Restaurants", ("category-necessity", "value"): "Wants",
+        ("category-color", "value"): db.CATEGORY_PALETTE["Restaurants"], ("category-budget", "value"): 400})
+    assert message_of(out, "categories-message") == ["Saved Restaurants."]
+    assert ["Restaurants", "Wants", "$400", "14", "0", "Edit"] in table_rows(out["categories-table"]["children"])
+    assert edit_category(client, "Restaurants")["category-budget"]["value"] == 400
+
+    out = overview(client, year=2026)
+    # November: the trip's chowder counts as travel, so eating out is the usual $400
+    assert words(out["ov-budgets"]["children"][1]) == \
+        "Restaurants $400 a month Nov 2026 $400 On budget Dec 1–10 $120 $9 under pace", "pace: $400 x 10/31"
+    assert out["ov-budgets"]["hidden"] is False
+    eating = words(out["ov-eating"]["children"])
+    assert "Visits 2 2" in eating and "Per visit $200 $200" in eating
+    assert "Not counting 1 meal ($100) on trips." in eating
+    detail = drill(client, ({"type": "ov-drill", "kind": "group", "value": "Travel"}, "n_clicks"), year=2026)
+    assert "Restaurants, on Seattle" in words(detail["ov-detail-body"]["children"])
+
+    trip = {"type": "trip-delete", "trip": int(repo.trips()["id"][0])}
+    out = client.call((trip, "n_clicks"), {(id_key(trip), "n_clicks"): 1})
+    assert message_of(out, "trips-message") == ["Deleted the trip. Its days count as everyday spending again."]
+    assert repo.trips().empty
+
+
+def test_merchant_names_and_copies_in_settings(client, data_dir):
+    repo.import_transactions(SIX_MONTHS, transactions(
+        [(f"2026-{m:02d}-02", 50.0, "SAFEWAY #12 VANCOUVER BC", "scotia_scene", "Groceries") for m in range(6, 12)]
+        + [("2026-11-09", 31.0, "DSAFEWAY #12 VANCOUVER BC", "scotia_scene", "Groceries"),
+           ("2026-11-10", 8.0, "JJ BEAN COFFEE", "scotia_scene", "Restaurants"),
+           ("2026-11-11", 6.0, "JJ BEAN", "scotia_scene", "Restaurants")]))
+    page = client.visit("/settings")
+    assert "Safeway  and  Dsafeway 7 transactions" in " ".join(texts(find_props(page, "merchants-body")))
+    assert texts(find_props(page, "copies-body")) == ["Nothing is in your data twice."]
+
+    button = {"type": "merge-suggested", "keep": "SAFEWAY", "other": "DSAFEWAY"}
+    out = client.call((button, "n_clicks"), {(id_key(button), "n_clicks"): 1})
+    assert message_of(out, "merchants-message") == ["Merged into SAFEWAY. 1 transaction now shows it."]
+    assert set(repo.load_transactions()["Merchant"]) == {"SAFEWAY", "JJ BEAN", "JJ BEAN COFFEE"}
+
+    button = {"type": "not-same", "keep": "JJ BEAN", "other": "JJ BEAN COFFEE"}
+    out = client.call((button, "n_clicks"), {(id_key(button), "n_clicks"): 1})
+    assert "These look like one merchant" not in words(out["merchants-body"]["children"])
+
+    assert client.call(("merge-names", "value"), {("merge-names", "value"): ["JJ BEAN COFFEE", "JJ BEAN"]}) == \
+        {"merge-into": {"placeholder": "JJ BEAN"}}
+    out = client.call(("merge-run", "n_clicks"), {("merge-run", "n_clicks"): 1,
+                                                  ("merge-names", "value"): ["JJ BEAN COFFEE", "JJ BEAN"],
+                                                  ("merge-into", "placeholder"): "JJ BEAN"})
+    assert message_of(out, "merchants-message") == ["Merged into JJ BEAN. 1 transaction now shows it."]
+    assert "Names you've merged (2)" in words(out["merchants-body"]["children"])
+
+    button = {"type": "unmerge", "name": "JJ BEAN", "variant": "JJ BEAN COFFEE"}
+    out = client.call((button, "n_clicks"), {(id_key(button), "n_clicks"): 1})
+    assert message_of(out, "merchants-message") == ["JJ BEAN COFFEE has its own name again."]
+    assert "JJ BEAN COFFEE" in set(repo.load_transactions()["Merchant"])
+
+
+def test_recurring_charges(client, data_dir):
+    rows = [(f"2026-{m:02d}-03", 20.99 if m < 10 else 22.99, "NETFLIX.COM", "scotia_scene",
+             "Recreation/entertainment") for m in range(1, 13)]
+    rows += [("2026-12-05", 64.0, "CANADIAN TIRE", "scotia_scene", "Shopping")]
+    repo.import_transactions(SIX_MONTHS, transactions(rows))
+    page = client.visit("/tools/recurring")
+    text = words(page)
+    assert "A year $276" in text and "Price went up 1" in text
+    assert "Netflix.Com" in text and "monthly" in text and "from $20.99 on Oct 3" in text
+    assert "Canadian Tire" not in text

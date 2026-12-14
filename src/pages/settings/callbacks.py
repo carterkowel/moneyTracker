@@ -1,6 +1,6 @@
 """
-The Settings page: categories, rules, and the categorizer's threshold and
-backtest.
+The Settings page: categories and their budgets, trips, rules, merchant
+names, copies, and the categorizer's threshold and backtest.
 
 Every callback that changes data checks on the server that changes can be
 saved (in the demo, that the visitor has a sandbox), since a request can be
@@ -9,16 +9,19 @@ version of the data, so running it again is free.
 """
 import threading
 
+import pandas as pd
 from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
-from core import categorize, repo
+from config import settings
+from core import categorize, db, duplicates, merging, repo, trips
 from core.categorize import backtest
 from core.parsers import CARD_NAMES, card_label
 from core.parsers.common import DEMO_CARDS
 from core.score import TARGET_SETTING
 from .components import (
-    backtest_result, categories_table, categorizer_status, color_options, next_color, rules_table, score_now,
+    backtest_result, categories_table, categorizer_status, color_options, copies_body, merchant_names_body,
+    next_color, rules_table, score_now, trips_table,
 )
 
 HIDDEN = {"display": "none"}
@@ -97,6 +100,7 @@ def _usage(name):
     Output("category-necessity", "value"),
     Output("category-color", "options"),
     Output("category-color", "value"),
+    Output("category-budget", "value"),
     Output("category-existing", "style"),
     Output("category-merge-into", "options"),
     Output("category-merge-into", "value"),
@@ -114,7 +118,7 @@ def open_category(_edits, _add):
 
     if ctx.triggered_id == "category-add":
         usage = repo.category_usage()
-        return (True, None, "Add a category", "", None, color_options(), next_color(usage["color"]), HIDDEN,
+        return (True, None, "Add a category", "", None, color_options(), next_color(usage["color"]), None, HIDDEN,
                 [], None, None, True, None, None)
 
     row, usage = _usage(ctx.triggered_id["name"])
@@ -128,8 +132,9 @@ def open_category(_edits, _add):
     else:
         delete_help = "No transaction uses it." + (
             f" Its {_plural(int(row['rules']), 'rule')} will be deleted too." if row["rules"] else "")
+    budget = None if pd.isna(row["budget"]) else float(row["budget"])
     return (True, row["name"], f"Edit {row['name']}", row["name"], row["necessity"], color_options(row["color"]),
-            row["color"], {}, others, None, f"Moves {moves} to the category you choose, then removes "
+            row["color"], budget, {}, others, None, f"Moves {moves} to the category you choose, then removes "
             f"{row['name']}.", bool(row["transactions"]), delete_help, None)
 
 
@@ -149,11 +154,14 @@ def close_category(_n_clicks):
     State("category-name", "value"),
     State("category-necessity", "value"),
     State("category-color", "value"),
+    State("category-budget", "value"),
     prevent_initial_call=True,
 )
-def save_category(n_clicks, editing, name, necessity, color):
+def save_category(n_clicks, editing, name, necessity, color, budget):
     if not repo.writable() or not n_clicks:
         raise PreventUpdate
+    if budget not in (None, "") and (not isinstance(budget, (int, float)) or budget <= 0):
+        return *unchanged(), no_update, True, "The budget has to be more than $0, or empty for none."
     try:
         if editing is None:
             saved = repo.add_category(name, necessity, color)
@@ -161,6 +169,7 @@ def save_category(n_clicks, editing, name, necessity, color):
         else:
             saved = repo.update_category(editing, name, necessity, color)
             text = f"Saved {saved}." if saved == editing else f"Renamed {editing} to {saved}."
+        repo.set_budget(saved, budget)
     except (ValueError, PermissionError) as e:
         return *unchanged(), no_update, True, str(e)
     return *refreshed(), message(text), False, None
@@ -239,6 +248,229 @@ def delete_category(submitted, editing):
     except (ValueError, PermissionError) as e:
         return *unchanged(), no_update, True, str(e)
     return *refreshed(), message(f"Deleted {deleted}."), False, None
+
+
+# ---------- Trips ----------
+
+def trip_spending():
+    """Trip id -> (transactions, dollars) that the trip counts as travel."""
+    found = repo.trips()
+    if found.empty:
+        return {}
+    df = trips.apply(repo.load_transactions(), found, repo.categories())
+    moved = df[df[trips.MOVED_FROM].notna()]
+    out = {}
+    for trip in found.itertuples(index=False):
+        days = moved[(moved["Date"] >= pd.Timestamp(trip.first_day)) & (moved["Date"] <= pd.Timestamp(trip.last_day))]
+        out[trip.id] = (len(days), float(days["Amount"].sum()))
+    return out
+
+
+def trips_refreshed():
+    return trips_table(repo.trips(), trip_spending(), repo.writable())
+
+
+@callback(
+    Output("trips-table", "children", allow_duplicate=True),
+    Output("trips-message", "children", allow_duplicate=True),
+    Output("trip-name", "value"),
+    Output("trip-dates", "start_date"),
+    Output("trip-dates", "end_date"),
+    Input("trip-add", "n_clicks"),
+    State("trip-name", "value"),
+    State("trip-dates", "start_date"),
+    State("trip-dates", "end_date"),
+    prevent_initial_call=True,
+)
+def add_trip(n_clicks, name, first, last):
+    if not repo.writable() or not n_clicks:
+        raise PreventUpdate
+    try:
+        trip_id = repo.add_trip(name or "", first, last or first)
+    except (ValueError, PermissionError) as e:
+        return no_update, message(str(e), ok=False), no_update, no_update, no_update
+    count, total = trip_spending().get(trip_id, (0, 0.0))
+    text = f"Added {repo.clean_text(name)}." + (
+        f" {_plural(count, 'transaction')} on those days now {'counts' if count == 1 else 'count'} as travel."
+        if count else
+        " None of your transactions on those days are in the categories it moves yet.")
+    return trips_refreshed(), message(text), "", None, None
+
+
+@callback(
+    Output("trips-table", "children", allow_duplicate=True),
+    Output("trips-message", "children", allow_duplicate=True),
+    Input({"type": "trip-delete", "trip": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def delete_trip(_clicks):
+    if not repo.writable() or not ctx.triggered_id or not ctx.triggered[0]["value"]:
+        raise PreventUpdate
+    try:
+        repo.delete_trip(ctx.triggered_id["trip"])
+    except PermissionError as e:
+        return no_update, message(str(e), ok=False)
+    return trips_refreshed(), message("Deleted the trip. Its days count as everyday spending again.")
+
+
+# ---------- Merchant names (your own data only) ----------
+
+def merchant_names_refreshed():
+    try:
+        merged = merging.merged()
+    except ValueError as e:
+        return merchant_names_body([], [], None, error=str(e))
+    counts = merging.merchant_counts()
+    return merchant_names_body(merging.suggestions(counts, merging.not_same_pairs()), merged, counts)
+
+
+def _merged_message(changed, into):
+    if not changed:
+        return message(f"Merged into {into}.")
+    return message(f"Merged into {into}. {_plural(changed, 'transaction')} now {'shows' if changed == 1 else 'show'} it.")
+
+
+def _personal_click():
+    """The pattern-matched button clicked, or None for a redraw (or in the demo)."""
+    if settings.DEMO_MODE or not ctx.triggered_id or not ctx.triggered[0]["value"]:
+        return None
+    return ctx.triggered_id
+
+
+@callback(
+    Output("merchants-body", "children", allow_duplicate=True),
+    Output("merchants-message", "children", allow_duplicate=True),
+    Input({"type": "merge-suggested", "keep": ALL, "other": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def merge_suggested(_clicks):
+    clicked = _personal_click()
+    if clicked is None:
+        raise PreventUpdate
+    try:
+        changed = merging.merge([clicked["other"]], clicked["keep"])
+    except (ValueError, PermissionError) as e:
+        return no_update, message(str(e), ok=False)
+    return merchant_names_refreshed(), _merged_message(changed, clicked["keep"])
+
+
+@callback(
+    Output("merchants-body", "children", allow_duplicate=True),
+    Output("merchants-message", "children", allow_duplicate=True),
+    Input({"type": "not-same", "keep": ALL, "other": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def not_same(_clicks):
+    clicked = _personal_click()
+    if clicked is None:
+        raise PreventUpdate
+    merging.mark_not_same(clicked["keep"], clicked["other"])
+    return merchant_names_refreshed(), message(f"Kept {clicked['keep']} and {clicked['other']} apart.")
+
+
+@callback(
+    Output("merge-into", "placeholder"),
+    Input("merge-names", "value"),
+    prevent_initial_call=True,
+)
+def suggest_name(names):
+    """The name with the most transactions, as the one to merge into."""
+    if not names:
+        return "The name to use"
+    counts = merging.merchant_counts()
+    return max(names, key=lambda n: (counts.get(n, 0), -len(n)))
+
+
+@callback(
+    Output("merchants-body", "children", allow_duplicate=True),
+    Output("merchants-message", "children", allow_duplicate=True),
+    Input("merge-run", "n_clicks"),
+    State("merge-names", "value"),
+    State("merge-into", "value"),
+    State("merge-into", "placeholder"),
+    prevent_initial_call=True,
+)
+def merge_picked(n_clicks, names, into, suggested):
+    if settings.DEMO_MODE or not n_clicks:
+        raise PreventUpdate
+    into = (into or "").strip() or (suggested if names and suggested in names else "")
+    try:
+        changed = merging.merge(names or [], into)
+    except (ValueError, PermissionError) as e:
+        return no_update, message(str(e), ok=False)
+    return merchant_names_refreshed(), _merged_message(changed, " ".join(into.upper().split()))
+
+
+@callback(
+    Output("merchants-body", "children", allow_duplicate=True),
+    Output("merchants-message", "children", allow_duplicate=True),
+    Input({"type": "unmerge", "name": ALL, "variant": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def unmerge(_clicks):
+    clicked = _personal_click()
+    if clicked is None:
+        raise PreventUpdate
+    try:
+        merging.unmerge(clicked["name"], clicked["variant"])
+    except (ValueError, PermissionError) as e:
+        return no_update, message(str(e), ok=False)
+    return merchant_names_refreshed(), message(f"{clicked['variant']} has its own name again.")
+
+
+# ---------- Copies (your own data only) ----------
+
+def copies_refreshed():
+    with db.connect() as conn:
+        return copies_body(duplicates.find(conn), duplicates.left_alone(conn))
+
+
+@callback(
+    Output("copies-confirm", "displayed"),
+    Output("copies-confirm", "message"),
+    Input("copies-remove", "n_clicks"),
+    prevent_initial_call=True,
+)
+def ask_remove_copies(n_clicks):
+    if settings.DEMO_MODE or not n_clicks:
+        raise PreventUpdate
+    with db.connect() as conn:
+        n = len(duplicates.find(conn))
+    return True, (f"Remove {_plural(n, 'copy', 'copies')}? The transaction each is a copy of stays, and takes a "
+                  "category or note you set on the copy. A backup is saved first.")
+
+
+@callback(
+    Output("copies-body", "children", allow_duplicate=True),
+    Output("copies-message", "children", allow_duplicate=True),
+    Input("copies-confirm", "submit_n_clicks"),
+    prevent_initial_call=True,
+)
+def remove_copies(submitted):
+    if settings.DEMO_MODE or not submitted:
+        raise PreventUpdate
+    with db.connect() as conn:
+        ids = duplicates.find(conn)["id"].tolist()
+    try:
+        removed = duplicates.remove(ids)
+    except PermissionError as e:
+        return no_update, message(str(e), ok=False)
+    return copies_refreshed(), message(f"Removed {_plural(removed, 'copy', 'copies')}.")
+
+
+@callback(
+    Output("copies-body", "children", allow_duplicate=True),
+    Output("copies-message", "children", allow_duplicate=True),
+    Input({"type": "copies-checked", "key": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def copies_checked(_clicks):
+    clicked = _personal_click()
+    if clicked is None:
+        raise PreventUpdate
+    date, cents, card = clicked["key"].split("|", 2)
+    duplicates.mark_checked(date, int(cents) / 100, card)
+    return copies_refreshed(), message("Marked as checked. It won't be listed again.")
 
 
 # ---------- Rules ----------

@@ -23,6 +23,9 @@ leaves nothing that looks like a copy, so running this again finds none.
 
 When a copy has a category you set yourself, the transaction kept takes it,
 and its note if the one kept has none.
+
+The sets left alone are listed for checking by hand, on the Settings page or
+here. Once you've marked a set as checked, it isn't listed again.
 """
 import argparse
 import re
@@ -37,6 +40,7 @@ from core.parsers.common import card_label
 KEEP_FIRST = {"manual": 0, "legacy": 1, "rule": 2, "memory": 3, "model": 4, "seed": 5}
 SHARED_START = 3  # names whose first letters match this far look alike
 LABEL = ("category", "category_source", "confidence", "reason")
+CHECKED = "duplicates_checked"  # meta key: sets left alone that you've checked
 
 
 def _letters(name):
@@ -132,21 +136,39 @@ def find(conn):
     return pd.DataFrame(out, columns=["id", "date", "amount", "card", "name", "same_as", "kept_id"])
 
 
-def left_alone(conn):
+def set_key(date, amount, card):
+    """What marks a set as checked: its date, amount in cents and card."""
+    return f"{date}|{int(round(amount * 100))}|{card}"
+
+
+def left_alone(conn, include_checked=False):
     """
     Sets of one date, amount and card from root.csv whose names don't look
-    alike, kept as different purchases. For checking by hand.
+    alike, kept as different purchases. For checking by hand; the ones
+    you've marked as checked are left out unless include_checked.
 
     Returns:
         list[tuple]: (date, amount, card, [names]).
     """
+    checked = set(db.get_meta(conn, CHECKED, []))
     out = []
     for (date, cents, card), group in _candidates(conn):
         _, _, old_kept = _split(group)
-        if len(old_kept) > 1:
+        if len(old_kept) > 1 and (include_checked or set_key(date, cents / 100, card) not in checked):
             names = sorted(name for rows in old_kept for name in rows["name"])
             out.append((date, cents / 100, card, names))
     return out
+
+
+def mark_checked(date, amount, card):
+    """Stop listing a set left alone: you've checked that its purchases are different."""
+    if settings.DEMO_MODE:
+        raise PermissionError("The demo's data has no copies to check.")
+    with db.connect() as conn:
+        checked = db.get_meta(conn, CHECKED, [])
+        key = set_key(date, amount, card)
+        if key not in checked:
+            db.set_meta(conn, CHECKED, [*checked, key])
 
 
 def remove(ids):
@@ -209,12 +231,13 @@ def main(argv=None):
         print("\nLeft alone, since the names look like different purchases. Check these by hand:")
         for date, amount, card, names in others:
             print(f"{date}  {fmt.money(amount):>10}  {card_label(card):<22}  {' / '.join(names)}")
+        print("Once you've checked one, mark it in Settings > Copies and it stops showing up.")
 
     if args.remove and len(copies):
         print(f"\nRemoved {fmt.plural(remove(copies['id']), 'transaction')}. "
               f"The database from before is in {settings.BACKUP_DIR}.")
     elif len(copies):
-        print("\nNothing was changed. Run again with --remove to remove them.")
+        print("\nNothing was changed. Run again with --remove to remove them, or remove them in Settings > Copies.")
 
 
 if __name__ == "__main__":

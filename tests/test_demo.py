@@ -57,9 +57,11 @@ def test_spending_looks_real():
     assert set(by_category) == {"Groceries", "Restaurants", "Transit", "Rides", "Shopping", "Wellbeing/Health Care",
                                 "Recreation/entertainment", "Travel", "Miscellaneous"}
 
-    # Bills on the same day every month, for the same amount
+    # Bills on the same day every month, for the same amount until the yearly price rise in October
     netflix = [t for t in everything if t.description == "NETFLIX.COM"]
-    assert len(netflix) == 12 and {t.date.day for t in netflix} == {3} and {t.amount for t in netflix} == {20.99}
+    assert len(netflix) == 12 and {t.date.day for t in netflix} == {3}
+    assert [t.amount for t in netflix] == [20.99] * 9 + [22.99] * 3
+    assert [t.amount for t in everything if t.description == "FIDO MOBILE"] == [45.00] * 12
 
     # Coffee on weekdays, more than on weekends
     coffee = [t for t in everything if "JJ BEAN" in t.description]
@@ -191,12 +193,18 @@ def test_the_template(demo_folder):
             "SELECT COUNT(*), MIN(date), MAX(date), SUM(category IS NULL) FROM transactions").fetchone()
         version = conn.execute("SELECT value FROM meta WHERE key = 'labels_version'").fetchone()[0]
         categories = conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
+        budgets = dict(conn.execute("SELECT name, budget_cents / 100 FROM categories WHERE budget_cents IS NOT NULL"))
+        trips = conn.execute("SELECT name, first_day, last_day FROM trips ORDER BY first_day").fetchall()
     finally:
         conn.close()
     expected = generator.transactions(generator.first_day(TODAY), bank.starting_data_end(TODAY))
     assert count == len(expected) and uncategorized == 0 and categories == 9
     assert first >= "2025-06-01" and last <= "2026-11-15"
     assert int(version) == sandbox.TEMPLATE_LABELS_VERSION
+    assert budgets == generator.BUDGETS
+    # The generator's trips that fall inside the data
+    assert trips == [("Seattle", "2025-07-10", "2025-07-13"), ("Whistler weekend", "2026-02-14", "2026-02-15"),
+                     ("Seattle", "2026-07-10", "2026-07-13")]
 
     # A new day's template replaces the old one
     newer = sandbox.template(TODAY + dt.timedelta(days=1))

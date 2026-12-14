@@ -1,12 +1,15 @@
-"""The pieces of the Settings page: categories, rules and the categorizer."""
+"""The pieces of the Settings page: categories, trips, rules, merchant names and the categorizer."""
 import datetime as dt
+
+import pandas as pd
 
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
-from core import db
+from core import db, fmt, merchant
 from core.categorize import AUTO_CHOICES, MIN_EXAMPLES, Rule
 from core.parsers import card_label
+from core.duplicates import set_key
 from core.repo import NECESSITIES
 
 # The palette's colors in order, then gray for anything past them
@@ -37,14 +40,20 @@ def color_options(current=None):
 
 # ---------- Categories ----------
 
+# A phone leaves out the columns marked WIDE, so the budget and Edit stay in view
+WIDE = "d-none d-sm-table-cell"
+
+
 def categories_table(usage, editable):
-    """One row per category, with how many transactions and rules use it."""
+    """One row per category, with its budget and how many transactions and rules use it."""
     rows = [
         html.Tr([
             html.Td([swatch(row.color), row.name], className="mt-nowrap"),
             html.Td(row.necessity),
-            html.Td(f"{row.transactions:,}", className="text-end mt-amount"),
-            html.Td(f"{row.rules:,}", className="text-end mt-amount"),
+            html.Td(fmt.money(row.budget, cents=False) if pd.notna(row.budget) else "–",
+                    className="text-end mt-amount"),
+            html.Td(f"{row.transactions:,}", className=f"text-end mt-amount {WIDE}"),
+            html.Td(f"{row.rules:,}", className=f"text-end mt-amount {WIDE}"),
             html.Td(dbc.Button("Edit", id={"type": "category-edit", "name": row.name}, color="link", size="sm",
                                className="p-0", disabled=not editable), className="text-end"),
         ])
@@ -52,8 +61,9 @@ def categories_table(usage, editable):
     ]
     return dbc.Table([
         html.Thead(html.Tr([
-            html.Th("Category"), html.Th("Needs / wants"), html.Th("Transactions", className="text-end"),
-            html.Th("Rules", className="text-end"), html.Th(html.Span("Edit", className="visually-hidden")),
+            html.Th("Category"), html.Th("Needs / wants"), html.Th("Budget / month", className="text-end"),
+            html.Th("Transactions", className=f"text-end {WIDE}"),
+            html.Th("Rules", className=f"text-end {WIDE}"), html.Th(html.Span("Edit", className="visually-hidden")),
         ])),
         html.Tbody(rows),
     ], size="sm", className="mt-table", responsive=True)
@@ -69,7 +79,13 @@ def category_dialog():
             dbc.Label("Needs or wants", className="mt-label"),
             dbc.RadioItems(id="category-necessity", options=list(NECESSITIES), inline=True, className="mb-3"),
             dbc.Label("Color in charts", className="mt-label"),
-            dbc.RadioItems(id="category-color", options=color_options(), inline=True, className="mt-colors"),
+            dbc.RadioItems(id="category-color", options=color_options(), inline=True, className="mt-colors mb-3"),
+            dbc.Label("Monthly budget", html_for="category-budget", className="mt-label"),
+            dbc.InputGroup([dbc.InputGroupText("$"),
+                            dbc.Input(id="category-budget", type="number", min=0, step=10, placeholder="None")],
+                           style={"maxWidth": "12rem"}),
+            html.Div("Optional. The Overview shows each month against it, and how the next is pacing.",
+                     className="small text-secondary mt-1"),
             html.Div([
                 html.Hr(),
                 dbc.Label("Merge into another category", html_for="category-merge-into", className="mt-label"),
@@ -89,6 +105,187 @@ def category_dialog():
             dbc.Button("Save", id="category-save", color="primary"),
         ]),
     ], id="category-dialog", is_open=False)
+
+
+# ---------- Trips ----------
+
+def _days(first, last):
+    first, last = dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+    if first == last:
+        return f"{first:%b} {first.day}, {first.year}"
+    if first.year != last.year:
+        return f"{first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}"
+    if first.month != last.month:
+        return f"{first:%b} {first.day} – {last:%b} {last.day}, {last.year}"
+    return f"{first:%b} {first.day}–{last.day}, {last.year}"
+
+
+def trips_table(trips, moved, editable):
+    """
+    Args:
+        trips (pd.DataFrame): From repo.trips().
+        moved (dict): Trip id -> (transactions, dollars) that count as travel.
+    """
+    if trips.empty:
+        return html.P("No trips yet.", className="text-secondary small")
+    rows = []
+    for trip in trips.itertuples(index=False):
+        count, total = moved.get(trip.id, (0, 0.0))
+        rows.append(html.Tr([
+            html.Td(trip.name),
+            html.Td(_days(trip.first_day, trip.last_day), className="mt-nowrap"),
+            html.Td(f"{_plural(count, 'transaction')} · {fmt.money(total, cents=False)}" if count else "none",
+                    className="text-end mt-amount mt-nowrap"),
+            html.Td(dbc.Button("Delete", id={"type": "trip-delete", "trip": int(trip.id)}, color="link", size="sm",
+                               className="p-0 text-danger", disabled=not editable), className="text-end"),
+        ]))
+    return dbc.Table([
+        html.Thead(html.Tr([html.Th("Trip"), html.Th("Days"), html.Th("Counted as travel", className="text-end"),
+                            html.Th(html.Span("Delete", className="visually-hidden"))])),
+        html.Tbody(rows),
+    ], size="sm", className="mt-table", responsive=True)
+
+
+def trip_form(editable):
+    return html.Div([
+        html.Div([
+            dbc.Label("Where", html_for="trip-name", className="mt-label"),
+            dbc.Input(id="trip-name", placeholder="e.g. Seattle", maxLength=40, disabled=not editable),
+        ], className="mt-field-wide"),
+        html.Div([
+            html.Div("Days, first and last", className="mt-label"),
+            dcc.DatePickerRange(id="trip-dates", display_format="MMM D, YYYY", minimum_nights=0,
+                                start_date_placeholder_text="First day", end_date_placeholder_text="Last day",
+                                disabled=not editable),
+        ], className="mt-field-wide"),
+        html.Div(dbc.Button("Add trip", id="trip-add", color="primary", disabled=not editable),
+                 className="align-self-end"),
+    ], className="mt-filter-row")
+
+
+# ---------- Merchant names ----------
+
+def _name(name):
+    return merchant.display(name)
+
+
+def merchant_names_body(suggested, merged, counts, error=None):
+    """
+    Names that look like one merchant, a way to merge any names, and the
+    names you've merged.
+
+    Args:
+        suggested (list): From core.merging.suggestions().
+        merged (list): From core.merging.merged().
+        counts (pd.Series): Transactions per merchant name.
+        error (str): Why your merged names can't be read, if they can't.
+    """
+    if error:
+        return html.P(error, className="text-danger small")
+    parts = []
+    if suggested:
+        parts += [
+            html.H3("These look like one merchant", className="h6"),
+            html.Ul([
+                html.Li([
+                    html.Span([html.Strong(_name(keep)), html.Span(" and ", className="text-secondary"),
+                               _name(other)], className="me-2"),
+                    html.Span(_plural(n, "transaction"), className="text-secondary small me-2"),
+                    dbc.Button(f"Merge into {_name(keep)}", id={"type": "merge-suggested", "keep": keep, "other": other},
+                               color="link", size="sm", className="p-0 me-3"),
+                    dbc.Button("Not the same", id={"type": "not-same", "keep": keep, "other": other}, color="link",
+                               size="sm", className="p-0 text-secondary"),
+                ], className="mt-suggestion")
+                for keep, other, n in suggested
+            ], className="list-unstyled mb-3"),
+        ]
+    options = [{"label": f"{_name(name)} ({n:,})", "value": name} for name, n in counts.items()]
+    parts += [
+        html.H3("Merge names", className="h6"),
+        html.Div([
+            html.Div([
+                dbc.Label("Names", html_for="merge-names", className="mt-label"),
+                dcc.Dropdown(id="merge-names", options=options, multi=True, placeholder="Type to find a name"),
+            ], className="mt-field-wide flex-grow-1"),
+            html.Div([
+                dbc.Label("Into", html_for="merge-into", className="mt-label"),
+                dbc.Input(id="merge-into", placeholder="The name to use", maxLength=60),
+            ], className="mt-field-wide"),
+            html.Div(dbc.Button("Merge", id="merge-run", color="primary"), className="align-self-end"),
+        ], className="mt-filter-row mb-3"),
+    ]
+    if merged:
+        rows = [
+            html.Tr([
+                html.Td(_name(shown)),
+                html.Td(variant),
+                html.Td(dbc.Button("Unmerge", id={"type": "unmerge", "name": name, "variant": variant}, color="link",
+                                   size="sm", className="p-0"), className="text-end"),
+            ])
+            for name, variants, shown in merged for variant in variants
+        ]
+        parts.append(html.Details([
+            html.Summary(f"Names you've merged ({len(rows):,})", className="small"),
+            dbc.Table([
+                html.Thead(html.Tr([html.Th("Shown as"), html.Th("Also printed as"),
+                                    html.Th(html.Span("Unmerge", className="visually-hidden"))])),
+                html.Tbody(rows),
+            ], size="sm", className="mt-table mt-2", responsive=True),
+        ]))
+    return parts
+
+
+# ---------- Copies ----------
+
+def copies_body(copies, others):
+    """
+    Transactions in your data twice, and the sets left alone to check by hand.
+
+    Args:
+        copies (pd.DataFrame): From core.duplicates.find().
+        others (list): From core.duplicates.left_alone().
+    """
+    parts = []
+    if len(copies):
+        parts += [
+            html.P(f"{_plural(len(copies), 'transaction')} ({fmt.money(copies['amount'].sum())}) are in your data "
+                   "twice, from statements that overlap.", className="mb-2"),
+            dbc.Table([
+                html.Thead(html.Tr([html.Th("Date"), html.Th("Card"), html.Th("Copy"), html.Th("Same as"),
+                                    html.Th("Amount", className="text-end")])),
+                html.Tbody([
+                    html.Tr([html.Td(row.date, className="mt-nowrap"), html.Td(card_label(row.card)),
+                             html.Td(row.name), html.Td(row.same_as if row.same_as != row.name else "the same name"),
+                             html.Td(fmt.money(row.amount), className="text-end mt-amount")])
+                    for row in copies.itertuples(index=False)
+                ]),
+            ], size="sm", className="mt-table", responsive=True),
+            dbc.Button(f"Remove {_plural(len(copies), 'copy', 'copies')}", id="copies-remove", color="primary",
+                       outline=True, size="sm"),
+        ]
+    else:
+        parts.append(html.P("Nothing is in your data twice.", className="mb-2"))
+    if others:
+        parts += [
+            html.H3("Check these by hand", className="h6 mt-3"),
+            html.P("Same day, amount and card, but the names look like different purchases, so they were left "
+                   "alone. If they're one purchase, delete the extra on the Transactions page.",
+                   className="text-secondary small"),
+            dbc.Table([
+                html.Thead(html.Tr([html.Th("Date"), html.Th("Card"), html.Th("Names"),
+                                    html.Th("Amount", className="text-end"),
+                                    html.Th(html.Span("Checked", className="visually-hidden"))])),
+                html.Tbody([
+                    html.Tr([html.Td(date, className="mt-nowrap"), html.Td(card_label(card)),
+                             html.Td(" / ".join(names)), html.Td(fmt.money(amount), className="text-end mt-amount"),
+                             html.Td(dbc.Button("They're different", color="link", size="sm", className="p-0",
+                                                id={"type": "copies-checked", "key": set_key(date, amount, card)}),
+                                     className="text-end mt-nowrap")])
+                    for date, amount, card, names in others
+                ]),
+            ], size="sm", className="mt-table", responsive=True),
+        ]
+    return parts
 
 
 # ---------- Rules ----------
@@ -267,7 +464,8 @@ def score_panel(result, target, editable, api_key_set, demo):
     parts = [
         html.P("A score from 1 to 10 for a small screen, such as a desk gadget: how last month's eating out "
                "compared with your target. On target is a 7; each 10% under the target gains a point, and each "
-               "10% over costs one. Travel, groceries and everything else don't count, so a trip can't skew it.",
+               "10% over costs one. Travel, groceries and everything else don't count, and neither do meals on "
+               "your trips, so a trip can't skew it.",
                className="text-secondary small"),
         html.Div([
             dbc.Label("Monthly target for eating out", html_for="score-target", className="mb-0 me-2"),

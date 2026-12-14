@@ -10,7 +10,7 @@ It allows you to upload your credit card statements, categorize transactions, ex
 
 [Try the live demo here](https://ckowel01.pythonanywhere.com)  
 
-The demo runs on **made-up spending**: 18 months of it, ending today, on two cards from Demo Bank, a bank that doesn't exist. It's written the way real statements read (`SQ *JJ BEAN #7165 VANCOUVER BC`), with subscriptions, a summer trip, December shopping, refunds, and a few places you haven't been before every month.
+The demo runs on **made-up spending**: 18 months of it, ending today, on two cards from Demo Bank, a bank that doesn't exist. It's written the way real statements read (`SQ *JJ BEAN #7165 VANCOUVER BC`), with subscriptions (two of which go up in price), trips, December shopping, refunds, and a few places you haven't been before every month. A few budgets and the trips are already set.
 
 - **The copy is yours.** Each visitor gets a private copy of the data, so you can import, recategorize, add rules and change settings. Nobody else sees your changes, and the copy is deleted a day after you start. **Start over** in the banner puts it back as it was.
 - **Try an import.** Its newest statements haven't been imported yet. On the Import page, pick a card and a statement from Demo Bank, then download it as a CSV and drop it in, or send it straight to the preview. Because the demo made the data, it knows the right category for every transaction, so the preview says how many the categorizer got right.
@@ -25,8 +25,11 @@ The demo runs on **made-up spending**: 18 months of it, ending today, on two car
 The home page. One row of filters (period, cards, categories, and what to group by) applies to everything on it.
 - **The figures across the top:** what you spent in the latest complete month against your typical month, the typical month itself, how your spending splits between needs and wants, and how many transactions are waiting for review.
 - **Travel is set aside.** A trip or two a year would make every other month look cheap next to the average, so the month's figure and the typical month leave travel out, and say how much they left out. The chart still shows it. Which categories are set aside is in `src/config/habits.json`.
+- **Trips** you add in Settings count as travel too: on those days, restaurants, rides, transit and recreation/entertainment move to Travel, so a week away doesn't skew your habits, budgets or eating-out score. A transaction's details say what it moved from.
 - **The typical month** is the middle one of the period's complete months (the median), so one big month doesn't move it. Under it is what travel averages a month on its own.
 - **Habits:** for the latest complete month, eating out against groceries and rides against transit: what share of each pair went to the one you'd rather spend less on, against your typical share, with a small bar for each of the last 12 months. The pairs are in `src/config/habits.json`.
+- **Eating out:** what's behind the latest complete month's eating out, against your typical month: what you spent, how many visits and what a visit cost, how many meals were over $40, the share of the spending that went on those and on weekends, delivery, and new places. Under it are the places you went most (twice or more) and the new ones. The $40 and the delivery services are in `src/config/habits.json`.
+- **Budgets:** each category with a monthly budget, the latest complete month against it ("$93 over", "$14 left"), and the month so far against its pace: a tick marks the share of the budget those days get if spending is even across the month. Budgets are set with each category in Settings.
 - **Monthly spending:** a column for each month, stacked by category (needs at the bottom, wants on top), by need or want, or by card, with your typical month as a dashed line. Hover a month for its breakdown, or click it to list its transactions.
 - **By category:** each category's average month, its latest month, and the change between them. Only wants are colored as better or worse than usual; spending more on groceries or transit isn't a bad sign. Click a name to list its transactions.
 - **Top merchants** for the period, by how much you spent.
@@ -56,6 +59,15 @@ The home page. One row of filters (period, cards, categories, and what to group 
 
 ---
 
+### Tools / Recurring charges
+- Finds subscriptions and bills in your transactions: three or more charges from one merchant, on a steady rhythm (weekly to yearly, a missed charge allowed), at a steady price apart from a change or two.
+- For each: how often, the latest price, what it costs a year, and when it was last charged and is next due. Bills whose amount moves a little, such as a phone bill, show the middle of the latest charges.
+- **Price went up** flags a rise in the last 12 months, with the old price and the date it changed.
+- **Stopped** lists the ones with no charge since the last one was due, from the past year.
+- Each name links to its transactions. If one merchant shows up under two names, merge them in Settings.
+
+---
+
 ### Tools / Card comparison
 - Ranks credit cards by what you'd keep in a year, rewards less the annual fee, on your own spending for the period you pick.
 - Sorts your spending into the kinds cards reward: groceries, dining, food delivery, gas, transit, recurring bills, drugstores and so on. Merchant names come first (Safeway is a Sobeys-family store, Costco isn't counted as groceries), then your categories.
@@ -78,8 +90,11 @@ The home page. One row of filters (period, cards, categories, and what to group 
 ---
 
 ### Settings
-- **Categories:** add, rename, merge or delete them, mark each as a need or a want, and pick its color in the charts.
+- **Categories:** add, rename, merge or delete them, mark each as a need or a want, pick its color in the charts, and give it a monthly budget.
+- **Trips:** a name and the first and last day. The table shows how many transactions each one moves to travel. Which categories move is in `src/config/habits.json`.
 - **Rules:** "when the description has *jj bean*, set the category to *Restaurants*", optionally only on one card or for some amounts, or written as a regular expression. A new rule can also relabel the past transactions it matches, except ones you categorized yourself.
+- **Merchant names:** names that look like one merchant (`JJ BEAN COMMERCIAL DRIV` and `JJ BEAN COMMERCIAL DRIVE`), each with **Merge** and **Not the same**, a box to merge any names you pick, and the names you've merged, each of which can be taken apart again. Merges are saved in your data folder (see [Your data](#your-data)). Not in the demo.
+- **Copies:** transactions that are in your data twice, with a button to remove them (after a backup), and same-day, same-amount pairs with different names to check by hand. Mark one **They're different** and it stops showing up. Not in the demo.
 - **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
 - **Eating-out score:** your monthly target for eating out, and last month's score from 1 to 10. See [Spending score API](#spending-score-api).
 
@@ -106,7 +121,7 @@ python -m core.categorize.backtest --months 12
 
 ## Spending score API
 
-A score from 1 to 10 for a small screen, such as a desk gadget, on how last month's eating out went against your target: 10 is well under, 7 is on target, 1 is far over. It counts only eating out (the Restaurants category), so a trip can't make a month look good or bad, and it scores a finished month: statements come in once or twice a month, so this month's numbers are never complete. It's last month's result, to beat this month.
+A score from 1 to 10 for a small screen, such as a desk gadget, on how last month's eating out went against your target: 10 is well under, 7 is on target, 1 is far over. It counts only eating out (the Restaurants category), leaving out meals on your trips, so a trip can't make a month look good or bad, and it scores a finished month: statements come in once or twice a month, so this month's numbers are never complete. It's last month's result, to beat this month.
 
 **How it's worked out**
 
@@ -168,6 +183,7 @@ So 30% under the target is a 10, and 60% over is a 1.
 - **[PyMuPDF](https://pymupdf.readthedocs.io/)** — reads PDF statements.
 - **[scikit-learn](https://scikit-learn.org/)** (optional) — the categorizer's model.
 - **Bootstrap (via dash-bootstrap-components)** — responsive layout and styling.
+- **pytest** and **GitHub Actions** — the tests run on every push and pull request.
 
 ---
 
@@ -253,19 +269,19 @@ Set `MONEYTRACKER_MODE=demo` before the app is imported (on PythonAnywhere, in t
 - Your transactions are stored in a SQLite database, `src/data/personal/moneytracker.db` (or in the folder `MONEYTRACKER_DATA_DIR` names). The folder is created on first run and is gitignored, so your data stays out of the repository.
 - Before every import, undo of an import, or merge of two categories, a copy of the database goes in the `backups` folder next to it. Editing makes a copy too, at most once every 10 minutes, so a burst of changes doesn't push out older copies. The newest 20 are kept. To restore one, stop the app and copy it over `moneytracker.db`.
 - **Export CSV** on the Transactions page downloads every transaction, for a spreadsheet or your own backups.
-- A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups`.
+- A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups` (for example `…-before-upgrade-to-v3.db`, the version that added budgets and trips).
 - **Coming from the CSV version?** On its first start, the app moves your transactions from `root.csv` into the database, checks that the number of transactions and every month's total match, and renames the file to `root.migrated-<date>.csv`. Keep that file until you're happy with the result. An older version of the app only reads `root.csv`, so to go back to one, rename the file back (changes made since won't be in it).
 - **Counted twice?** An older version matched imports to your past transactions by description, so a statement whose purchases the bank printed differently from your old CSV could add them a second time. To list any copies, from `src/`:
   ```bash
   python -m core.duplicates
   ```
-  It lists each copy with the transaction it repeats, and the groups it left alone because they could be real repeats (two different shops, or the same shop with different names it can't tell apart). Add `--remove` to delete the copies; a backup is made first. A category you set yourself on a copy moves to the transaction kept. When an imported statement shows more purchases than the old CSV (two plane tickets where the CSV had one), the statement's are kept. Running it again after `--remove` finds nothing more.
+  Or use **Copies** in Settings, which does the same. The command lists each copy with the transaction it repeats, and the groups it left alone because they could be real repeats (two different shops, or the same shop with different names it can't tell apart). Add `--remove` to delete the copies; a backup is made first. A category you set yourself on a copy moves to the transaction kept. When an imported statement shows more purchases than the old CSV (two plane tickets where the CSV had one), the statement's are kept. Running it again after `--remove` finds nothing more.
 - On import, a credit is left out if its description contains one of the phrases in `src/config/statement_rules.json` (card payments, cashback redemptions). Every other credit is kept as a refund. If a payment line gets through, add its wording there.
 - The categories you start with, and whether each is a need or a want, come from `src/config/necessity_mapping.json` the first time the app starts. After that, change them on the Settings page.
 - The seed keywords are in `src/config/rule_mapping.json`. Your own rules are kept in the database and changed on the Settings page.
 - **One merchant, several names.** Banks print some merchants differently from one statement to the next (`AMZN MKTP CA`, `AMAZON.CA`). The names they go by are put together, so the Overview's top merchants and the categorizer see one merchant:
   - Chains are in `src/config/merchant_aliases.json`.
-  - Your own shops go in `merchant_aliases.json` in your data folder (`src/data/personal`), in the same form. It stays out of the repository, and its names win.
+  - Your own shops go in `merchant_aliases.json` in your data folder (`src/data/personal`), in the same form. **Merchant names** in Settings writes this file for you. It stays out of the repository, and its names win. A merged name can itself be merged into another; the name at the end of the chain is the one shown.
   - Each entry is the name to show, then its other names: the description without store numbers, city and province (`COMPASS WEB` for `COMPASS WEB BURNABY BC`). Case, apostrophes, `&` and dots don't matter. A name ending in `*` matches every name that starts with it.
   - After you change either file, the merchant names stored with your transactions are worked out again the next time the app starts.
 
@@ -278,7 +294,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-The tests use made-up statements and temporary folders, so they never read or change your data.
+The tests use made-up statements and temporary folders, so they never read or change your data. GitHub Actions runs them on every push and pull request (`.github/workflows/tests.yml`).
 
 ---
 

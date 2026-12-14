@@ -4,9 +4,11 @@ real: importing, categorizing, changing settings. Nobody else sees the
 changes, and the copy is deleted a day later.
 
 A visitor is told apart by a cookie holding a random token. Their copy is
-sandbox-<token>.db in settings.SANDBOX_DIR, made on their first request that
-reads data, from the day's template: the generator's data up to Demo Bank's
-starting point, categorized.
+sandbox-<token>-s<database version>.db in settings.SANDBOX_DIR, made on their
+first request that reads data, from the day's template: the generator's data
+up to Demo Bank's starting point, categorized, with a few budgets and trips.
+The database version is in the name, so after an upgrade a visitor gets a new
+copy instead of one the app can no longer read; the old one expires.
 
 A request without the cookie (cookies blocked, say) reads the template
 itself, and can't change anything.
@@ -40,9 +42,14 @@ _last_cleanup = 0.0
 
 # ---------- The template ----------
 
+def _schema():
+    from core import db  # db imports this module
+    return db.SCHEMA_VERSION
+
+
 def template_path(today=None):
     today = today or dt.date.today()
-    return os.path.join(settings.SANDBOX_DIR, f"template-v{generator.VERSION}-{today:%Y%m%d}.db")
+    return os.path.join(settings.SANDBOX_DIR, f"template-v{generator.VERSION}-s{_schema()}-{today:%Y%m%d}.db")
 
 
 def template(today=None):
@@ -73,6 +80,7 @@ def _build_template(path, today):
             db.set_meta(conn, "merchant_cleaner", merchant.version())
             db.set_meta(conn, "labels_version", TEMPLATE_LABELS_VERSION)
             db.set_meta(conn, "demo_template", os.path.basename(path))
+            _starting_settings(conn, rows)
         conn.execute("VACUUM")
     finally:
         conn.close()
@@ -83,10 +91,24 @@ def _build_template(path, today):
             _remove(old)
 
 
+def _starting_settings(conn, rows):
+    """A few budgets, and the generator's trips that fall in the data, so those features have something to show."""
+    conn.executemany("UPDATE categories SET budget_cents = ? WHERE name = ?",
+                     [(dollars * 100, name) for name, dollars in generator.BUDGETS.items()])
+    days = {t.date for t in rows}
+    first, last = min(days), max(days)
+    for year in range(first.year, last.year + 1):
+        for name, start, end in generator.TRIP_DAYS:
+            start, end = dt.date(year, *start), dt.date(year, *end)
+            if first <= start and end <= last:
+                conn.execute("INSERT INTO trips (name, first_day, last_day) VALUES (?, ?, ?)",
+                             (name, start.isoformat(), end.isoformat()))
+
+
 # ---------- One visitor's sandbox ----------
 
 def _path(token):
-    return os.path.join(settings.SANDBOX_DIR, f"sandbox-{token}.db")
+    return os.path.join(settings.SANDBOX_DIR, f"sandbox-{token}-s{_schema()}.db")
 
 
 def _fresh_copy(path):

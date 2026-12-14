@@ -1,6 +1,9 @@
 """
 The Overview page's callbacks: every figure, the chart and both tables
 follow one row of filters; clicking a month or a name lists its transactions.
+
+Spending on trips' days in everyday categories counts as travel throughout
+(core/trips.py).
 """
 import pandas as pd
 from dash import ALL, Input, Output, State, callback, ctx
@@ -8,14 +11,18 @@ from dash.exceptions import PreventUpdate
 
 from components.chart_legend import chart_legend
 from components.period_filter import period_ids
-from core import categorize, fmt, merchant, repo
+from core import categorize, eating_out, fmt, merchant, repo, trips
+from core.budgets import budgets, current_month
 from core.overview import NEEDS, WANTS, habits, headline, load_habits, merchant_names, narrow, stack_order
 from core.overview import group_table as group_rows
 from core.overview import top_merchants, unfinished
 from core.parsers import card_label
 from core.periods import filter_period, monthly_totals
 from core.plot_theme import empty_figure, monthly_columns, series_colors
-from .components import detail_body, group_table, habits_panel, headline_tiles, merchants_table, series_name
+from .components import (
+    budgets_panel, budgets_prompt, detail_body, eating_out_panel, group_table, habits_panel, headline_tiles, merchants_table,
+    series_name,
+)
 
 PERIOD = period_ids("overview")
 FILTERS = [
@@ -28,15 +35,16 @@ FILTERS = [
 ]
 
 
-def selection(preset, year, start, end, card, category):
+def selection(preset, year, start, end, card, category, categories):
     """
     The transactions the filters pick, every month in the period, the date
-    your data runs to, and the period's transactions on the cards picked in
-    every category (for the habits, which pair categories).
+    your data runs to, the period's transactions on the cards picked in
+    every category (for the panels that compare categories), and all your
+    transactions. Trips are applied to each.
     """
-    df = repo.load_transactions()
+    df = trips.apply(repo.load_transactions(), repo.trips(), categories)
     rows, months = filter_period(df, preset, year, start, end)
-    return narrow(rows, card, category), months, df["Date"].max(), narrow(rows, card)
+    return narrow(rows, card, category), months, df["Date"].max(), narrow(rows, card), df
 
 
 def chart_note(open_months, data_end):
@@ -71,6 +79,10 @@ def unjudged(group, categories):
     Output("ov-tiles", "children"),
     Output("ov-habits", "children"),
     Output("ov-habits", "hidden"),
+    Output("ov-eating", "children"),
+    Output("ov-eating", "hidden"),
+    Output("ov-budgets", "children"),
+    Output("ov-budgets", "hidden"),
     Output("ov-chart", "figure"),
     Output("ov-legend", "children"),
     Output("ov-chart-note", "children"),
@@ -80,13 +92,13 @@ def unjudged(group, categories):
     Input("ov-group", "value"),
 )
 def update_overview(preset, year, start, end, card, category, group):
-    rows, months, data_end, on_cards = selection(preset, year, start, end, card, category)
+    categories = repo.categories()
+    rows, months, data_end, on_cards, everything = selection(preset, year, start, end, card, category, categories)
     if rows.empty:
         message = "No transactions match these filters."
-        return message, [], [], True, empty_figure(message), [], "", [], []
+        return message, [], [], True, [], True, [], True, empty_figure(message), [], "", [], []
 
     config = load_habits()
-    categories = repo.categories()
     h = headline(rows, months, data_end=data_end, set_aside=config["set_aside"])
     open_months = unfinished(months, data_end=data_end)
     totals = monthly_totals(rows, months, by=group)
@@ -95,7 +107,17 @@ def update_overview(preset, year, start, end, card, category, group):
     colors = series_colors(group, order, category_colors)
     names = {value: series_name(group, value) for value in order}
     pairs = habits(on_cards, months, h.month, h.average_months, config["pairs"], categories["name"])
-    pairs = pairs if h.month_over else []  # a month still filling up says little about habits
+    meals = eating_out.summary(on_cards, everything, h.month, h.average_months, categories["name"])
+    limits = budgets(on_cards, months, h.month, h.average_months, data_end, categories)
+    if not h.month_over:  # a month still filling up says little about habits
+        pairs, meals, limits = [], None, []
+    eating_panel = eating_out_panel(meals)
+    if limits:
+        budget_panel = budgets_panel(limits, h.month, current_month(months, h.month, data_end)[0], data_end)
+    elif h.month_over and categories["budget"].isna().all():
+        budget_panel = budgets_prompt()
+    else:
+        budget_panel = []
 
     reference = ("Typical month", h.typical)
     figure = monthly_columns(totals, group, order, colors, names, reference=reference, unfinished=open_months)
@@ -114,6 +136,10 @@ def update_overview(preset, year, start, end, card, category, group):
         headline_tiles(h, review_count, data_end),
         habits_panel(pairs, h.month, category_colors),
         not pairs,
+        eating_panel,
+        not eating_panel,
+        budget_panel,
+        not budget_panel,
         figure,
         legend,
         note,
@@ -135,7 +161,7 @@ def update_overview(preset, year, start, end, card, category, group):
 def open_detail(click, _clicks, preset, year, start, end, card, category, group):
     """List the transactions behind a month in the chart, or a name in a table."""
     trigger = ctx.triggered_id
-    rows, months, _, _ = selection(preset, year, start, end, card, category)
+    rows, months, _, _, _ = selection(preset, year, start, end, card, category, repo.categories())
 
     if trigger == "ov-chart":
         if not click or not click.get("points"):

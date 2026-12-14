@@ -16,6 +16,10 @@ folder (your own shops, kept out of the repository):
 
     "AMZN MKTP CA*2K3L45ABC" -> "AMZN MKTP CA" -> "AMAZON"
     "COMPASS WEB BURNABY BC" -> "COMPASS WEB"  -> "COMPASS CARD"
+
+A name can lead to another that is itself merged into a third; name()
+follows it to the end. Names merged on the Settings page go in your file
+(core/merging.py).
 """
 import hashlib
 import json
@@ -25,10 +29,11 @@ import unicodedata
 
 from config import settings
 
-# Bump when clean() changes, so the merchant names stored with your
-# transactions are worked out again (core.db.fill_merchants). Changing an
-# alias file does the same, through version().
-VERSION = 3
+# Bump when clean() or alias() changes, so the merchant names stored with
+# your transactions are worked out again (core.db.fill_merchants). Changing
+# an alias file does the same, through version().
+VERSION = 4
+MAX_HOPS = 5  # names merged into names merged into names...
 
 ALIASES_FILE = os.path.join(settings.CONFIG_DIR, "merchant_aliases.json")
 PERSONAL_ALIASES = "merchant_aliases.json"  # in settings.PERSONAL_DIR
@@ -207,11 +212,13 @@ def _aliases():
     """
     The alias files, read again when one changes: ({key: name}, [(key prefix,
     name)] longest first, fingerprint). Yours are read last, so they win.
+    A name merged into another reads as that one even where it's also listed
+    with names of its own: those then lead to it, and on to the other.
     """
     files = alias_files()
     stamp = tuple((f, os.path.getmtime(f), os.path.getsize(f)) for f in files)
     if stamp not in _loaded:
-        exact, prefixes, digest = {}, [], hashlib.sha1()
+        exact, own, prefixes, digest = {}, {}, [], hashlib.sha1()
         for path in files:
             with open(path, "rb") as f:
                 raw = f.read()
@@ -223,12 +230,14 @@ def _aliases():
             digest.update(raw)
             for canonical, variants in names.items():
                 canonical = ascii_upper(canonical).strip()
-                exact[key(canonical)] = canonical
+                own[key(canonical)] = canonical
                 for variant in variants:
                     if variant.endswith("*"):
                         prefixes.append((key(variant[:-1]), canonical))
                     else:
                         exact[key(variant)] = canonical
+        for k, canonical in own.items():
+            exact.setdefault(k, canonical)
         prefixes.sort(key=lambda p: len(p[0]), reverse=True)
         _loaded.clear()
         _loaded[stamp] = (exact, prefixes, digest.hexdigest()[:12])
@@ -244,10 +253,16 @@ def alias(cleaned):
     if not cleaned:
         return cleaned
     exact, prefixes, _ = _aliases()
-    k = key(cleaned)
-    if k in exact:
-        return exact[k]
-    return next((canonical for prefix, canonical in prefixes if prefix and k.startswith(prefix)), cleaned)
+    seen, current = {key(cleaned)}, cleaned
+    for _ in range(MAX_HOPS):
+        k = key(current)
+        found = exact.get(k) or next((canonical for prefix, canonical in prefixes if prefix and k.startswith(prefix)),
+                                     None)
+        if found is None or key(found) in seen:
+            return found or current  # the end of the chain, or a loop: stop at the last new name
+        seen.add(key(found))
+        current = found
+    return current
 
 
 def name(description):

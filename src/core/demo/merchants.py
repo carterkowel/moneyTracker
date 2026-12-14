@@ -38,11 +38,27 @@ class Merchant:
 
 @dataclass(frozen=True)
 class Subscription:
-    """A charge on the same day every month, for the same amount."""
+    """
+    A charge on the same day every month, for the same amount. With
+    `rises`, (month, dollars), the price goes up by that much every year in
+    that month, counting from PRICES_FROM, so the demo always has a recent
+    price increase to show, whatever year it is.
+    """
     day: int
     description: str
     amount: float
     category: str
+    rises: tuple = None
+
+    def price(self, year, month):
+        if not self.rises:
+            return self.amount
+        rise_month, step = self.rises
+        rises = sum(1 for y in range(PRICES_FROM, year + 1) if (y, rise_month) <= (year, month))
+        return round(self.amount + step * rises, 2)
+
+
+PRICES_FROM = 2025  # subscription prices are `amount` before that year's rise
 
 
 M = Merchant
@@ -125,8 +141,8 @@ S = Subscription
 SUBSCRIPTIONS = (
     S(1, "FITNESS WORLD #12 VANCOUVER BC", 54.99, HEALTH),
     S(1, "COMPASS MONTHLY PASS VANCOUVER BC", 107.70, TRANSIT),
-    S(3, "NETFLIX.COM", 20.99, FUN),
-    S(9, "SPOTIFY", 12.99, FUN),
+    S(3, "NETFLIX.COM", 18.99, FUN, rises=(10, 2.00)),
+    S(9, "SPOTIFY", 11.99, FUN, rises=(4, 1.00)),
     S(12, "APPLE.COM/BILL 866-712-7753 ON", 3.99, MISC),
     S(14, "AMAZON.CA PRIME MEMBER AMAZON.CA ON", 9.99, SHOPPING),
     S(18, "FIDO MOBILE", 45.00, MISC),
