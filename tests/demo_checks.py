@@ -243,7 +243,7 @@ def check_pages(client):
 
 
 def check_cleanup(visitors):
-    paths = [os.path.join(settings.SANDBOX_DIR, f"sandbox-{token_of(v)}.db") for v in visitors]
+    paths = [sandbox._path(token_of(v)) for v in visitors]
     assert all(os.path.exists(p) for p in paths)
     sandbox.cleanup(now=time.time() + sandbox.LIFETIME.total_seconds() + 60)
     assert not any(os.path.exists(p) for p in paths)

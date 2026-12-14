@@ -86,9 +86,11 @@ def load_transactions():
 
 
 def categories():
-    """Categories in display order: columns name, necessity and color."""
+    """Categories in display order: columns name, necessity, color and budget (dollars a month, or NaN)."""
     with db.connect() as conn:
-        return pd.read_sql_query("SELECT name, necessity, color FROM categories ORDER BY sort_order, name", conn)
+        return pd.read_sql_query(
+            "SELECT name, necessity, color, budget_cents / 100.0 AS budget FROM categories ORDER BY sort_order, name",
+            conn)
 
 
 def category_names():
@@ -105,7 +107,7 @@ def category_usage():
     with db.connect() as conn:
         return pd.read_sql_query(
             """
-            SELECT c.name, c.necessity, c.color,
+            SELECT c.name, c.necessity, c.color, c.budget_cents / 100.0 AS budget,
                    (SELECT COUNT(*) FROM transactions t WHERE t.category = c.name) AS transactions,
                    (SELECT COUNT(*) FROM rules r WHERE r.category = c.name) AS rules
             FROM categories c ORDER BY c.sort_order, c.name
@@ -730,6 +732,89 @@ def delete_category(name):
         conn.execute("DELETE FROM categories WHERE name = ?", (target,))
         db.labels_changed(conn)
     return target
+
+
+# ---------- Budgets ----------
+
+MAX_BUDGET = 1_000_000
+
+
+def set_budget(category, amount):
+    """
+    What you'd like to spend in a category a month. None or "" removes the budget.
+
+    Raises:
+        ValueError: With a message for the user.
+        PermissionError: In the demo without a sandbox.
+    """
+    _require_writable()
+    if amount in (None, ""):
+        cents = None
+    else:
+        try:
+            cents = to_cents(amount)
+        except (TypeError, ValueError):
+            raise ValueError("The budget has to be an amount, such as 400.") from None
+        if not 0 < cents <= MAX_BUDGET * 100:
+            raise ValueError(f"The budget has to be more than $0 and at most ${MAX_BUDGET:,}, or empty.")
+    with db.connect() as conn:
+        names = _category_names(conn)
+        if clean_text(category).lower() not in names:
+            raise ValueError(f"'{category}' isn't one of your categories.")
+        conn.execute("UPDATE categories SET budget_cents = ? WHERE name = ?",
+                     (cents, names[clean_text(category).lower()]))
+
+
+# ---------- Trips ----------
+
+MAX_TRIP_DAYS = 366
+
+
+def trips():
+    """Your trips, latest first: id, name, first_day and last_day (YYYY-MM-DD)."""
+    with db.connect() as conn:
+        return pd.read_sql_query(
+            "SELECT id, name, first_day, last_day FROM trips ORDER BY first_day DESC, id DESC", conn)
+
+
+def _day(value, what):
+    try:
+        return dt.date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        raise ValueError(f"Choose the {what}.") from None
+
+
+def add_trip(name, first_day, last_day):
+    """
+    Add the days of a trip, first and last included.
+
+    Returns:
+        int: The trip's id.
+
+    Raises:
+        ValueError: With a message for the user.
+        PermissionError: In the demo without a sandbox.
+    """
+    _require_writable()
+    name = clean_text(name)
+    if not name:
+        raise ValueError("Give the trip a name, such as where you went.")
+    if len(name) > 40:
+        raise ValueError("Keep the name to 40 characters or fewer.")
+    first, last = _day(first_day, "first day"), _day(last_day, "last day")
+    if last < first:
+        raise ValueError("The last day is before the first.")
+    if (last - first).days >= MAX_TRIP_DAYS:
+        raise ValueError(f"A trip can be at most {MAX_TRIP_DAYS} days long.")
+    with db.connect() as conn:
+        return conn.execute("INSERT INTO trips (name, first_day, last_day) VALUES (?, ?, ?)",
+                            (name, first.isoformat(), last.isoformat())).lastrowid
+
+
+def delete_trip(trip_id):
+    _require_writable()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM trips WHERE id = ?", (int(trip_id),))
 
 
 # ---------- Rules ----------

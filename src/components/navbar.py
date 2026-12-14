@@ -24,6 +24,7 @@ navbar = dbc.Navbar(
                             children=[
                                 dbc.DropdownMenuItem("Card comparison", href="/tools/cards"),
                                 dbc.DropdownMenuItem("Budget (50/30/20)", href="/tools/50_30_20"),
+                                dbc.DropdownMenuItem("Recurring charges", href="/tools/recurring"),
                             ],
                         ),
                         _link("Settings", "/settings"),

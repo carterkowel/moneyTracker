@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from . import merchants as m
 
-VERSION = 3  # change when the generator or the merchant names change, so the demo's starting data is made again
+VERSION = 4  # change when the generator or the merchant names change, so the demo's starting data is made again
 MONTHS_SHOWN = 18
 
 EVERYDAY = "demo_everyday"
@@ -39,6 +39,11 @@ CATALOG_CARDS = (
      "summary": "2% groceries on the first $400 a month; 0.5% the rest",
      "notes": ["A made-up card, for the demo."]},
 )
+
+# The demo's starting budgets, in dollars a month, near what the person spends,
+# and the days of the trips in merchants.TRIPS that they spent money on while away
+BUDGETS = {m.RESTAURANTS: 400, m.GROCERIES: 650, m.SHOPPING: 350, m.RIDES: 100}
+TRIP_DAYS = (("Whistler weekend", (2, 14), (2, 15)), ("Seattle", (7, 10), (7, 13)))
 
 # Which card the person reaches for: the grocery card at the grocery store,
 # mostly, and now and then at a restaurant; the everyday card otherwise
@@ -140,7 +145,7 @@ def month(year, month_number):
 
     for sub in m.SUBSCRIPTIONS:
         day = dt.date(year, month_number, min(sub.day, calendar.monthrange(year, month_number)[1]))
-        out.append(Transaction(day, sub.description, sub.amount, EVERYDAY, sub.category))
+        out.append(Transaction(day, sub.description, sub.price(year, month_number), EVERYDAY, sub.category))
 
     for (trip_month, trip_day), items in m.TRIPS.items():
         if trip_month == month_number:

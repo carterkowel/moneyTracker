@@ -32,13 +32,13 @@ TREND_MONTHS = 12
 
 
 def load_habits():
-    """config/habits.json: {'pairs': [...], 'set_aside': [...]}."""
+    """config/habits.json: {'pairs': [...], 'set_aside': [...]}, and its other parts (trips, eating_out)."""
     try:
         with open(HABITS_FILE, encoding="utf-8") as f:
             config = json.load(f)
     except FileNotFoundError:
         config = {}
-    return {"pairs": config.get("pairs", []), "set_aside": config.get("set_aside", [])}
+    return {**config, "pairs": config.get("pairs", []), "set_aside": config.get("set_aside", [])}
 
 
 def narrow(df, card=ALL, category=ALL):

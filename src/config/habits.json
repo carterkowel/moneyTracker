@@ -2,11 +2,22 @@
   "_comment": [
     "The Overview's habits: pairs of categories where you'd like the first to grow at the expense of the second.",
     "Each pair needs both categories to exist (Settings); a pair with a missing one isn't shown.",
-    "set_aside: categories that come in big, planned lumps, such as trips. The Overview's headline and its typical month leave them out, so a trip doesn't make a month look cheap or expensive."
+    "set_aside: categories that come in big, planned lumps, such as trips. The Overview's headline and its typical month leave them out, so a trip doesn't make a month look cheap or expensive.",
+    "trips: on the days of a trip you add in Settings, spending in these categories counts as count_as (travel), on the Overview and in the eating-out score.",
+    "eating_out: the Overview's eating-out panel. category is what counts as eating out; a meal over big_meal dollars counts as a big one; delivery lists the merchant names of delivery apps (a name ending in * matches every name that starts with it)."
   ],
   "pairs": [
     {"name": "Food", "good": "Groceries", "good_label": "Groceries", "bad": "Restaurants", "bad_label": "Eating out"},
     {"name": "Getting around", "good": "Transit", "good_label": "Transit", "bad": "Rides", "bad_label": "Rides"}
   ],
-  "set_aside": ["Travel"]
+  "set_aside": ["Travel"],
+  "trips": {
+    "count_as": "Travel",
+    "categories": ["Restaurants", "Rides", "Transit", "Recreation/entertainment"]
+  },
+  "eating_out": {
+    "category": "Restaurants",
+    "big_meal": 40,
+    "delivery": ["UBER EATS*", "DOORDASH*", "SKIP THE DISHES*", "SKIPTHEDISHES*", "FANTUAN*"]
+  }
 }

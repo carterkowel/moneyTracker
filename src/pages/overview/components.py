@@ -242,6 +242,175 @@ def habits_panel(items, month, colors):
     ]
 
 
+# ---------- Budgets ----------
+
+def _budget_meter(value, limit, mark, color, label):
+    """A thin bar: `value` filled in the category's color, against `limit`, with a tick at `mark`."""
+    scale = max(limit, value, 0.01)
+    return html.Div([
+        html.Div(className="mt-meter-fill", style={"width": f"{value / scale * 100:.1f}%", "background": color}),
+        html.Div(className="mt-meter-target", style={"left": f"calc({mark / scale * 100:.1f}% - 1px)"}),
+    ], className="mt-meter-track mt-budget-track", role="img", **{"aria-label": label})
+
+
+def _status(text, tone, icon):
+    return html.Span([html.I(className=f"bi bi-{icon} me-1", **HIDDEN_ICON), text], className=f"mt-nowrap {tone}")
+
+
+def _month_status(item):
+    left = round(item.left)
+    if left < 0:
+        return _status(f"{fmt.money(-left, cents=False)} over", "mt-bad", "exclamation-circle")
+    if left == 0:
+        return _status("On budget", "mt-good", "check2")
+    return _status(f"{fmt.money(left, cents=False)} left", "mt-good", "check2")
+
+
+def _pace_status(item):
+    if item.current > item.budget:
+        return _status(f"{fmt.money(item.current - item.budget, cents=False)} over", "mt-bad", "exclamation-circle")
+    gap = round(item.current - item.pace)
+    if gap > 0:
+        return _status(f"{fmt.money(gap, cents=False)} ahead of pace", "mt-warn", "arrow-up")
+    return _status("On pace" if gap == 0 else f"{fmt.money(-gap, cents=False)} under pace", "mt-good", "check2")
+
+
+def _budget_line(when, value, limit, mark, color, aria, status):
+    return [
+        html.Div(when, className="mt-budget-when"),
+        _budget_meter(value, limit, mark, color, aria),
+        html.Div(fmt.money(value, cents=False), className="mt-budget-value"),
+        html.Div(status, className="mt-budget-status"),
+    ]
+
+
+def budgets_prompt():
+    """In place of the budgets while no category has one."""
+    return [
+        html.Div(html.H2("Budgets", className="mt-panel-title"), className="mt-panel-head"),
+        html.P(["No budgets yet. Give a category a monthly budget in ", dcc.Link("Settings", href="/settings"),
+                " and this shows each month against it, and how the month after is pacing."],
+               className="text-secondary mb-0"),
+    ]
+
+
+def budgets_panel(items, month, current, data_end):
+    """
+    Each category with a budget: the headline month against it, and the
+    month after so far against its pace.
+
+    Args:
+        items (list[core.budgets.Budget]): The budgets.
+        month (pd.Period): The headline month.
+        current (pd.Period): The month after, if your data reaches into it, else None.
+        data_end (pd.Timestamp): The date of your latest transaction.
+    """
+    if not items:
+        return []
+    short = fmt.month_name(month, short=True)
+    so_far = None
+    if current is not None:
+        so_far = fmt.month_name(current, short=True).split()[0] + (f" 1–{data_end.day}" if data_end.day > 1 else " 1")
+    cells = []  # one grid for every category, so their bars line up
+    for item in items:
+        budget = fmt.money(item.budget, cents=False)
+        cells.append(html.Div([_swatch(item.color), html.Span(item.category, className="mt-strong"),
+                               html.Span(f"{budget} a month", className="mt-subtle")], className="mt-budget-head"))
+        cells += _budget_line(short, item.spent, item.budget, item.budget, item.color,
+                              f"{short}: {fmt.money(item.spent, cents=False)} of {budget}", _month_status(item))
+        if so_far:
+            cells += _budget_line(so_far, item.current, item.budget, item.pace, item.color,
+                                  f"{so_far}: {fmt.money(item.current, cents=False)}; the pace for those days is "
+                                  f"{fmt.money(item.pace, cents=False)}", _pace_status(item))
+
+    note = []
+    if so_far:
+        note.append(f"The tick in {so_far} is the pace: the share of the budget those days get if spending is "
+                    "even across the month. ")
+    note += ["Budgets are set with each category in ", dcc.Link("Settings", href="/settings"), "."]
+    return [
+        html.Div([
+            html.H2("Budgets", className="mt-panel-title"),
+            html.Span(fmt.month_name(month) + (", and the month so far" if so_far else ""), className="mt-subtle"),
+        ], className="mt-panel-head"),
+        html.Div(cells, className="mt-budget-lines"),
+        html.P(note, className="mt-subtle mt-3 mb-0"),
+    ]
+
+
+# ---------- Eating out ----------
+
+def _count(value):
+    return "–" if value is None else f"{round(value):,}"
+
+
+def _share(value):
+    return "–" if value is None else fmt.percent(value)
+
+
+def _dollars(value):
+    return "–" if value is None else fmt.money(value, cents=False)
+
+
+def _with_share(count, share):
+    return f"{_count(count)} · {_share(share)}" if count else "none"
+
+
+def _eating_rows(e):
+    now, usual = e.now, e.typical
+    big = fmt.money(e.big_meal, cents=False)
+    return [
+        ("Spent", _dollars(now.spent), _dollars(usual.spent), None),
+        ("Visits", _count(now.visits), _count(usual.visits), None),
+        ("Per visit", _dollars(now.average), _dollars(usual.average), None),
+        (f"Over {big}", _with_share(now.big, now.big_share), _with_share(usual.big, usual.big_share),
+         f"Meals over {big}, and their share of what you spent"),
+        ("Weekends", _share(now.weekend_share), _share(usual.weekend_share), "Share spent on Saturdays and Sundays"),
+        ("Delivery", f"{_dollars(now.delivery)} · {_count(now.delivery_orders)}",
+         f"{_dollars(usual.delivery)} · {_count(usual.delivery_orders)}", "Spent on delivery apps, and orders"),
+        ("New places", _count(now.new_places), _count(usual.new_places), "Places you hadn't been to before"),
+    ]
+
+
+def eating_out_panel(e):
+    """
+    What's behind the headline month's eating out, against your typical month.
+
+    Args:
+        e (core.eating_out.EatingOut): The figures, or None to show nothing.
+    """
+    if e is None or (e.now.visits == 0 and not e.typical.visits):
+        return []
+    short = fmt.month_name(e.month, short=True)
+    body = html.Tbody([
+        html.Tr([html.Th(label, scope="row", title=hint), html.Td(now, className="mt-num"),
+                 html.Td(usual, className="mt-num text-secondary")])
+        for label, now, usual, hint in _eating_rows(e)
+    ])
+    notes = []
+    if e.favourites:
+        notes.append(html.Div(["Most visits: ", ", ".join(
+            f"{merchant.display(name)} ({visits})" for name, visits, _ in e.favourites)]))
+    if e.new_names:
+        notes.append(html.Div(["New: ", ", ".join(merchant.display(name) for name in e.new_names)
+                               + (" and more" if e.now.new_places > len(e.new_names) else "")]))
+    if e.trip_meals:
+        notes.append(html.Div(f"Not counting {fmt.plural(e.trip_meals, 'meal')} "
+                              f"({fmt.money(e.trip_total, cents=False)}) on trips."))
+    return [
+        html.Div([
+            html.H2("Eating out", className="mt-panel-title"),
+            html.Span(f"{fmt.month_name(e.month)}, against your typical month", className="mt-subtle"),
+        ], className="mt-panel-head"),
+        html.Div(html.Table([
+            html.Thead(html.Tr([html.Th(e.category, scope="col"), html.Th(short, scope="col", className="mt-num"),
+                                html.Th("Typical", scope="col", className="mt-num")])),
+            body,
+        ], className="mt-data-table"), className="mt-table-scroll"),
+        html.Div(notes, className="mt-subtle mt-2") if notes else None,
+    ]
+
+
 # ---------- Tables ----------
 
 def _drill(kind, value, children, keyed=False):
@@ -346,6 +515,14 @@ def detail_dialog():
     ], id="ov-detail", size="lg", scrollable=True, is_open=False)
 
 
+def _category_cell(row):
+    """The category, and for spending a trip counts as travel, what it was and the trip."""
+    trip = getattr(row, "Trip", None)
+    if not isinstance(trip, str):
+        return row.Category
+    return [row.Category, html.Span(f"{row.MovedFrom}, on {trip}", className="mt-subtle d-block")]
+
+
 def detail_body(rows, search):
     """
     The transactions behind a number, newest first.
@@ -366,7 +543,7 @@ def detail_body(rows, search):
                 html.Td(merchant.display(row.Merchant) if isinstance(row.Merchant, str) and row.Merchant
                         else row.Description, title=row.Description),
                 html.Td(card_label(row.Card), className="mt-nowrap"),
-                html.Td(row.Category),
+                html.Td(_category_cell(row)),
                 html.Td(fmt.money(row.Amount), className="mt-num"),
             ])
             for row in shown.itertuples(index=False)
