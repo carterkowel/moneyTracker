@@ -7,9 +7,9 @@ import os
 import pytest
 
 from components.period_filter import MANUAL, period_ids, show_period_inputs
-from core import categorize, db, importer, repo
+from core import categorize, db, importer, repo, splits
 from core.cards import catalog as card_catalog
-from core.plot_theme import NEEDS_COLOR, NEUTRAL, NOT_SORTED_COLOR, WANTS_COLOR
+from core.plot_theme import DARK, DARK_STEPS, NEEDS_COLOR, NEUTRAL, NOT_SORTED_COLOR, WANTS_COLOR
 from support import (
     BMO_CSV, SCOTIA_CSV, data_url, find_props, id_key, make_pdf, text_of, texts, transactions, values, write_root_csv,
     year_of_data,
@@ -50,6 +50,13 @@ def ids_by_description():
 
 def message_of(out, component_id):
     return texts(out[component_id]["children"])
+
+
+def test_no_two_callbacks_set_the_same_output(client):
+    """The browser refuses the whole app, every page blank, if two callbacks set one output without allow_duplicate."""
+    outputs = [spec for cb in client.callbacks for spec in cb["output"].strip(".").split("...")]
+    plain = [spec for spec in outputs if "@" not in spec]
+    assert len(outputs) > 100 and sorted({s for s in plain if plain.count(s) > 1}) == []
 
 
 # ---------- The Import page ----------
@@ -467,7 +474,7 @@ def test_pages_show_new_data_without_a_restart(client, data_dir):
     rows = grid_rows(client.visit("/transactions"))
     assert len(rows) == 26
     assert set(rows[0]) == {"id", "Date", "Description", "Amount", "Card", "Category", "Necessity", "How", "Why",
-                            "Notes", "review"}
+                            "Tags", "Notes", "review", "split"}
     assert (rows[0]["Date"], rows[0]["Card"], rows[0]["How"]) == ("2025-12-15", "BMO CashBack", "Old CSV")
 
     for path, page in [("/", "overview"), ("/tools/cards", "cards"), ("/tools/50_30_20", "budget")]:
@@ -633,7 +640,7 @@ def test_export(client, data_dir):
     download = client.call(("export-csv-btn", "n_clicks"), {("export-csv-btn", "n_clicks"): 1})["export-download"]["data"]
     assert download["filename"].startswith("moneytracker-") and download["filename"].endswith(".csv")
     lines = download["content"].splitlines()
-    assert lines[0] == "Date,Amount,Description,Card,Category,Necessity,Notes"
+    assert lines[0] == "Date,Amount,Description,Card,Category,Necessity,Tags,Split,Notes"
     assert len(lines) == 14
 
 
@@ -770,10 +777,10 @@ def test_overview(client, data_dir):
     assert values(series[1]["y"]) == [None] * 6 + [1200.0] + [None] * 5
     assert series[1]["marker"]["color"] == db.CATEGORY_PALETTE["Travel"]
     assert series[2]["marker"]["color"] == NEUTRAL
-    # The data stops on December 15, so December isn't complete: it's drawn lighter and left out of the average
+    # The data stops on December 15, so December isn't complete: it's drawn faded and left out of the average
     assert values(series[0]["marker"]["opacity"]) == [1.0] * 11 + [0.45]
     assert out["ov-chart-note"]["children"] == (
-        "Click a month to list its transactions. The lighter column is a month your data doesn't cover "
+        "Click a month to list its transactions. The faded column is a month your data doesn't cover "
         "in full yet: it runs to Dec 15, 2025.")
     # The line is the typical month: the middle one of January to November, without the July trip
     [typical] = out["ov-chart"]["figure"]["layout"]["shapes"]
@@ -781,6 +788,15 @@ def test_overview(client, data_dir):
     assert texts(out["ov-legend"]["children"]) == ["Groceries", "Travel", "Uncategorized", "Typical month $100"]
     assert [trace["name"] for trace in out["ov-chart"]["figure"]["data"][3:]] == ["Total", "Typical month"], \
         "in the hover list"
+
+    # In the dark theme the chart is drawn on the dark panel, needs and wants in their dark steps,
+    # and the legend's swatches follow the stylesheet
+    dark = client.call((period_ids("overview")["preset"], "value"),
+                       {**overview_values(group="Necessity"), ("mt-theme", "data"): "dark"})
+    assert dark["ov-chart"]["figure"]["layout"]["template"]["layout"]["paper_bgcolor"] == DARK["surface"]
+    assert [bar["marker"]["color"] for bar in bars(dark)] == \
+        [DARK_STEPS[NEEDS_COLOR], DARK_STEPS[WANTS_COLOR], DARK_STEPS[NOT_SORTED_COLOR]]
+    assert f"var(--mt-c-1f3a5f, {NEEDS_COLOR})" in json.dumps(dark["ov-legend"])
 
     tiles = [texts(tile) for tile in out["ov-tiles"]["children"]]
     assert tiles == [
@@ -1138,3 +1154,153 @@ def test_recurring_charges(client, data_dir):
     assert "A year $276" in text and "Price went up 1" in text
     assert "Netflix.Com" in text and "monthly" in text and "from $20.99 on Oct 3" in text
     assert "Canadian Tire" not in text
+
+
+# ---------- Tags and splits ----------
+
+def tag_ids_state(transaction_ids):
+    return {("tag-ids", "data"): transaction_ids, **page_state()}
+
+
+def open_tags(client, transaction_ids):
+    return client.call(("tag-open", "n_clicks"), {
+        ("tag-open", "n_clicks"): 1,
+        ("tx-grid", "selectedRows"): [{"id": str(i), "Description": "COSTCO"} for i in transaction_ids],
+    })
+
+
+def add_tag(client, transaction_ids, name):
+    return client.call(("tag-add", "n_clicks"), {("tag-add", "n_clicks"): 1, ("tag-name", "value"): name,
+                                                 **tag_ids_state(transaction_ids)})
+
+
+def remove_tag(client, transaction_ids, name):
+    button = {"type": "tag-remove", "tag": name}
+    return client.call((button, "n_clicks"), {(id_key(button), "n_clicks"): 1, **tag_ids_state(transaction_ids)})
+
+
+def test_tagging_transactions(client, data_dir):
+    repo.import_transactions(SIX_MONTHS, transactions([
+        ("2026-11-03", 120.0, "FLORIST", "scotia_scene", "Shopping"),
+        ("2026-11-05", 80.0, "BAKERY", "scotia_scene", "Restaurants"),
+        ("2026-11-07", 30.0, "SUSHI", "scotia_scene", "Restaurants")]))
+    ids = {name: found[0] for name, found in ids_by_description().items()}
+    wedding = [ids["FLORIST"], ids["BAKERY"]]
+
+    out = open_tags(client, [])
+    assert out["tag-dialog"]["is_open"] is False
+    assert message_of(out, "tx-message") == ["Tick the transactions to tag first."]
+    out = open_tags(client, wedding)
+    assert out["tag-dialog"]["is_open"] is True and out["tag-title"]["children"] == "Tag 2 transactions"
+    assert words(out["tag-current"]["children"]) == "No tags on these yet."
+
+    out = add_tag(client, wedding, " Wedding ")
+    assert message_of(out, "tx-message") == ["Added Wedding to 2 transactions."]
+    assert {row["Description"]: row["Tags"] for row in out["tx-grid"]["rowData"]} == {
+        "FLORIST": "Wedding", "BAKERY": "Wedding", "SUSHI": ""}
+    assert words(out["tag-current"]["children"]) == "On these Wedding 2 of 2 Remove"
+    assert {"label": "Tagged Wedding", "value": "tag:Wedding"} in out["tx-view"]["options"]
+    out = add_tag(client, wedding, "wedding")
+    assert message_of(out, "tx-message") == ["They all have Wedding already."] and out["tag-error"]["children"] is None
+    assert add_tag(client, wedding, "a, b")["tag-error"]["children"] == "A tag can't have a comma in it."
+
+    out = remove_tag(client, [ids["BAKERY"]], "Wedding")
+    assert message_of(out, "tx-message") == ["Took Wedding off 1 transaction."]
+    out = undo(client, out["tx-undo-store"]["data"])
+    assert {row["Description"]: row["Tags"] for row in out["tx-grid"]["rowData"]}["BAKERY"] == "Wedding"
+
+    # The tag's own view, from a link in Settings
+    page = client.visit("/transactions", "?tag=WEDDING")
+    assert find_props(page, "tx-view")["value"] == "tag:Wedding"
+    assert sorted(row["Description"] for row in grid_rows(page)) == ["BAKERY", "FLORIST"]
+
+    # Settings: the total, leaving it out of spending, renaming and deleting
+    page = client.visit("/settings")
+    assert words(find_props(page, "tags-table")["children"]).startswith(
+        "Tag Transactions Total Dates Not my spending Delete Wedding 2 $200 Nov 3–5, 2026")
+    switch = {"type": "tag-left-out", "tag": "Wedding"}
+    out = client.call((switch, "value"), {(id_key(switch), "value"): True})
+    assert message_of(out, "tags-message")[0].startswith("Wedding is left out of your spending now")
+    assert repo.load_transactions(spending=True)["Description"].tolist() == ["SUSHI"]
+    client.call((switch, "value"), {(id_key(switch), "value"): True}, status=204)  # a redraw, not a switch
+
+    out = client.call(("tag-rename", "n_clicks"), {("tag-rename", "n_clicks"): 1,
+                                                   ("tag-rename-from", "value"): "Wedding",
+                                                   ("tag-rename-to", "value"): "Big day"})
+    assert message_of(out, "tags-message") == ["Renamed Wedding to Big day."]
+    assert out["tag-rename-from"]["options"] == ["Big day"]
+    delete = {"type": "tag-delete", "tag": "Big day"}
+    out = client.call((delete, "n_clicks"), {(id_key(delete), "n_clicks"): 1})
+    assert message_of(out, "tags-message") == ["Deleted Big day from 2 transactions."]
+    assert words(out["tags-table"]["children"]).startswith("No tags yet.")
+
+
+def split_state(transaction_id, categories=(), amounts=(), count=2):
+    state = {("split-id", "data"): transaction_id, ("split-count", "data"): count, **page_state()}
+    for i in range(splits.MAX_PARTS):
+        state[(id_key({"type": "split-category", "i": i}), "value")] = (list(categories) + [None] * 10)[i]
+        state[(id_key({"type": "split-amount", "i": i}), "value")] = (list(amounts) + [None] * 10)[i]
+    return state
+
+
+def test_splitting_a_transaction(client, data_dir):
+    repo.import_transactions(SIX_MONTHS, transactions([
+        ("2026-11-08", 200.0, "COSTCO", "scotia_scene", "Groceries"),
+        ("2026-11-09", 30.0, "SUSHI", "scotia_scene", "Restaurants")]))
+    ids = {name: found[0] for name, found in ids_by_description().items()}
+    costco = ids["COSTCO"]
+
+    def open_split(selected):
+        return client.call(("split-open", "n_clicks"), {
+            ("split-open", "n_clicks"): 1, ("tx-grid", "selectedRows"): [{"id": str(i)} for i in selected],
+            **split_state(None)})
+
+    out = open_split([costco, ids["SUSHI"]])
+    assert out["split-dialog"]["is_open"] is False
+    assert message_of(out, "tx-message") == ["Tick one transaction to split it."]
+    out = open_split([costco])
+    assert out["split-dialog"]["is_open"] is True
+    assert (out["split-id"]["data"], out["split-total"]["data"], out["split-summary"]["children"]) == \
+        (costco, 20000, "COSTCO · 2026-11-08 · $200.00")
+    assert out[id_key({"type": "split-category", "i": 0})]["value"] == "Groceries"
+    assert out["split-count"]["data"] == 2 and out["split-remove"]["style"] == HIDDEN
+
+    first = {"type": "split-amount", "i": 1}
+    out = client.call((first, "value"), {**split_state(costco, amounts=[None, 50]), ("split-total", "data"): 20000},
+                      output="split-left.children")
+    assert out["split-left"]["children"] == "$50.00 of $200.00 so far: $150.00 left."
+    out = client.call(("split-more", "n_clicks"), {("split-more", "n_clicks"): 1, ("split-count", "data"): 2})
+    assert out["split-count"]["data"] == 3
+
+    def save(categories, amounts):
+        return client.call(("split-save", "n_clicks"), {("split-save", "n_clicks"): 1,
+                                                        **split_state(costco, categories, amounts)})
+
+    out = save(["Groceries", "Shopping"], [100, 50])
+    assert out["split-error"]["children"] == "The parts add up to $150.00, but the transaction is $200.00."
+    assert out["split-dialog"]["is_open"] is True
+    out = save(["Groceries", "Shopping"], [None, 50])
+    assert message_of(out, "tx-message") == ["Split COSTCO into 2 parts."]
+    assert out["split-dialog"]["is_open"] is False and out["tx-undo"]["style"] == INLINE
+    row = next(r for r in out["tx-grid"]["rowData"] if r["Description"] == "COSTCO")
+    assert (row["Category"], row["How"], row["Why"], row["split"]) == \
+        ("Groceries + Shopping", "Split", "Groceries $150.00 · Shopping $50.00", True)
+
+    # The Split view, and the amount, which has to match the parts
+    out = client.call(("tx-view", "value"), {("tx-view", "value"): "split"})
+    assert [r["Description"] for r in out["tx-grid"]["rowData"]] == ["COSTCO"]
+    out = save_details(client, costco, "2026-11-08", 210)
+    assert out["details-error"]["children"].startswith("This transaction is split")
+
+    # The Overview counts the parts
+    page = overview(client, year=2026)
+    assert "Shopping $50" in words(page["ov-groups"]["children"])
+    assert page["ov-subtitle"]["children"].endswith("1 card · 2 transactions")  # a split one counts once
+
+    out = open_split([costco])
+    assert [out[id_key({"type": "split-amount", "i": i})]["value"] for i in range(2)] == [150.0, 50.0]
+    assert out["split-remove"]["style"] == INLINE
+    out = client.call(("split-remove", "n_clicks"), {("split-remove", "n_clicks"): 1, ("split-id", "data"): costco,
+                                                     **page_state()})
+    assert message_of(out, "tx-message") == ["COSTCO is in one piece again, in Groceries."]
+    assert splits.parts(costco) == []

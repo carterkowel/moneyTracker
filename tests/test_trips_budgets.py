@@ -27,13 +27,14 @@ def query(sql, *params):
 
 def test_a_version_2_database_is_upgraded(data_dir):
     load([("2026-11-03", 45.0, "SUSHI", "scotia_scene", "Restaurants")])
-    with db.connect() as conn:  # back to version 2: no budgets, no trips
+    with db.connect() as conn:  # back to version 2: no budgets, no trips, and nothing later
         conn.executescript("ALTER TABLE categories DROP COLUMN budget_cents; DROP TABLE trips; "
+                           "DROP TABLE transaction_tags; DROP TABLE tags; DROP TABLE splits; "
                            "PRAGMA user_version = 2;")
 
     db.init_db()
-    assert query("PRAGMA user_version") == [(db.SCHEMA_VERSION,)] == [(3,)]
-    assert any(name.endswith("-before-upgrade-to-v3.db") for name in os.listdir(settings.BACKUP_DIR))
+    assert query("PRAGMA user_version") == [(db.SCHEMA_VERSION,)]
+    assert any(name.endswith(f"-before-upgrade-to-v{db.SCHEMA_VERSION}.db") for name in os.listdir(settings.BACKUP_DIR))
     assert len(repo.load_transactions()) == 1
     assert repo.categories()["budget"].isna().all() and repo.trips().empty
 

@@ -10,7 +10,7 @@ It allows you to upload your credit card statements, categorize transactions, ex
 
 [Try the live demo here](https://ckowel01.pythonanywhere.com)  
 
-The demo runs on **made-up spending**: 18 months of it, ending today, on two cards from Demo Bank, a bank that doesn't exist. It's written the way real statements read (`SQ *JJ BEAN #7165 VANCOUVER BC`), with subscriptions (two of which go up in price), trips, December shopping, refunds, and a few places you haven't been before every month. A few budgets and the trips are already set.
+The demo runs on **made-up spending**: 18 months of it, ending today, on two cards from Demo Bank, a bank that doesn't exist. It's written the way real statements read (`SQ *JJ BEAN #7165 VANCOUVER BC`), with subscriptions (two of which go up in price), trips, December shopping, refunds, and a few places you haven't been before every month. A few budgets and the trips are already set, December's gifts are tagged, a Costco run is split between groceries and shopping, and one dinner is split with the friends who paid you back.
 
 - **The copy is yours.** Each visitor gets a private copy of the data, so you can import, recategorize, add rules and change settings. Nobody else sees your changes, and the copy is deleted a day after you start. **Start over** in the banner puts it back as it was.
 - **Try an import.** Its newest statements haven't been imported yet. On the Import page, pick a card and a statement from Demo Bank, then download it as a CSV and drop it in, or send it straight to the preview. Because the demo made the data, it knows the right category for every transaction, so the preview says how many the categorizer got right.
@@ -26,6 +26,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **The figures across the top:** what you spent in the latest complete month against your typical month, the typical month itself, how your spending splits between needs and wants, and how many transactions are waiting for review.
 - **Travel is set aside.** A trip or two a year would make every other month look cheap next to the average, so the month's figure and the typical month leave travel out, and say how much they left out. The chart still shows it. Which categories are set aside is in `src/config/habits.json`.
 - **Trips** you add in Settings count as travel too: on those days, restaurants, rides, transit and recreation/entertainment move to Travel, so a week away doesn't skew your habits, budgets or eating-out score. A transaction's details say what it moved from.
+- **Split transactions** count each part in its own category, and a part someone paid you back for isn't counted. Neither is a transaction with a tag that's left out of your spending (see [Settings](#settings)). A part's details say it's part of a split.
 - **The typical month** is the middle one of the period's complete months (the median), so one big month doesn't move it. Under it is what travel averages a month on its own.
 - **Habits:** for the latest complete month, eating out against groceries and rides against transit: what share of each pair went to the one you'd rather spend less on, against your typical share, with a small bar for each of the last 12 months. The pairs are in `src/config/habits.json`.
 - **Eating out:** what's behind the latest complete month's eating out, against your typical month: what you spent, how many visits and what a visit cost, how many meals were over $40, the share of the spending that went on those and on weekends, delivery, and new places. Under it are the places you went most (twice or more) and the new ones. The $40 and the delivery services are in `src/config/habits.json`.
@@ -33,7 +34,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **Monthly spending:** a column for each month, stacked by category (needs at the bottom, wants on top), by need or want, or by card, with your typical month as a dashed line. Hover a month for its breakdown, or click it to list its transactions.
 - **By category:** each category's average month, its latest month, and the change between them. Only wants are colored as better or worse than usual; spending more on groceries or transit isn't a bad sign. Click a name to list its transactions.
 - **Top merchants** for the period, by how much you spent.
-- A month with no spending counts as $0 in every average. Averages leave out months that aren't complete: the current month, and the month your data stops in, unless it stops in that month's last week (a statement you haven't imported yet would otherwise look like a cheap month). Those months are drawn lighter.
+- A month with no spending counts as $0 in every average. Averages leave out months that aren't complete: the current month, and the month your data stops in, unless it stops in that month's last week (a statement you haven't imported yet would otherwise look like a cheap month). Those months are drawn faded.
 - Each category keeps its color in every chart, and cards are shown by name.
 
 ---
@@ -53,8 +54,10 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **To review** lists the transactions the categorizer wasn't sure about, with its suggestions as buttons. Tick "Also the other ones from …" to set a merchant's other transactions too, or "Always use it for …" to make a rule.
 - **Accept the suggested categories** confirms all its guesses at once.
 - A table of every transaction, with search, filters and sorting. Click a category or a note to change it, tick several transactions to set one category for all of them, or use **Edit details** for the date and amount.
+- **Tag** labels the transactions you tick, such as *wedding* or *gifts*, and lists the tags they have already, each with **Remove**. Each tag gets a view of its own in the list above the table, and the table has a Tags column.
+- **Split** divides one transaction between categories: a Costco run that was $150 of groceries and $50 of shopping, or a dinner you paid for where friends paid you back (choose *Paid back* for their part, and it isn't counted as your spending). Leave one amount empty and it gets what's left. A split transaction shows its categories joined (Groceries + Shopping); change them with **Split** again, or **Put back in one piece**. The **Split** view lists them all.
 - Every change is saved right away, with an **Undo**. Each category you set teaches the categorizer.
-- **Export CSV** downloads all your transactions.
+- **Export CSV** downloads all your transactions, with their tags and, for a split one, its parts.
 - The Overview's lists link here with the search box filled in, so you can change what you found.
 
 ---
@@ -92,11 +95,18 @@ The home page. One row of filters (period, cards, categories, and what to group 
 ### Settings
 - **Categories:** add, rename, merge or delete them, mark each as a need or a want, pick its color in the charts, and give it a monthly budget.
 - **Trips:** a name and the first and last day. The table shows how many transactions each one moves to travel. Which categories move is in `src/config/habits.json`.
+- **Tags:** each tag with how many transactions have it, their total and their dates, linked to its view on the Transactions page. Rename a tag (renaming it to one you have puts the two together) or delete it. Turn on **Not my spending** for a tag whose transactions aren't yours to count, such as work expenses that get paid back: totals, budgets, the 50/30/20 budget and the eating-out score leave them out.
 - **Rules:** "when the description has *jj bean*, set the category to *Restaurants*", optionally only on one card or for some amounts, or written as a regular expression. A new rule can also relabel the past transactions it matches, except ones you categorized yourself.
 - **Merchant names:** names that look like one merchant (`JJ BEAN COMMERCIAL DRIV` and `JJ BEAN COMMERCIAL DRIVE`), each with **Merge** and **Not the same**, a box to merge any names you pick, and the names you've merged, each of which can be taken apart again. Merges are saved in your data folder (see [Your data](#your-data)). Not in the demo.
 - **Copies:** transactions that are in your data twice, with a button to remove them (after a backup), and same-day, same-amount pairs with different names to check by hand. Mark one **They're different** and it stops showing up. Not in the demo.
 - **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
 - **Eating-out score:** your monthly target for eating out, and last month's score from 1 to 10. See [Spending score API](#spending-score-api).
+
+---
+
+### Light or dark
+- The half-circle at the end of the navigation bar chooses **Light**, **Dark** or **Match the system**, the default, which follows your computer's setting, even when it changes while the page is open. The choice is kept in your browser.
+- The dark theme keeps every category's color, with three of them (Recreation/entertainment, Shopping and Miscellaneous) and the needs and wants blues made lighter so they stand out on the dark background. The colors were checked with a palette validator, for colour-blind viewers and for contrast, in both themes.
 
 ---
 
@@ -126,7 +136,7 @@ A score from 1 to 10 for a small screen, such as a desk gadget, on how last mont
 **How it's worked out**
 
 1. *The month* is the latest one your data covers in full: last month, once its statements are imported. As on the Overview, your data covers a month when it reaches that month's last week.
-2. *Spent* is that month's Restaurants total, refunds taken off. Say it's $463 against a $400 target.
+2. *Spent* is that month's Restaurants total, refunds taken off. Only your part of a split bill counts, and a transaction with a tag that's left out doesn't count. Say it's $463 against a $400 target.
 3. *Score* is 7, plus a point for every 10% of the target you came in under, or minus one for every 10% over, rounded and kept between 1 and 10: $463 is 15.75% over, 7 − 1.575 = 5.425, so **5, A bit over**.
 
 So 30% under the target is a 10, and 60% over is a 1.
@@ -170,6 +180,7 @@ So 30% under the target is a 10, and 60% over is a 1.
 - Requests are plain HTTP, so someone on the same network who can watch its traffic could read the key and the score. Use it on a network you trust, such as your home Wi-Fi, and don't forward the port to the internet.
 - The gadget can only get a score while this computer is on and `src/api.py` is running. Polling every 15 to 30 minutes is plenty: the score only changes when you import statements or change the target.
 - It doesn't run in demo mode.
+- After you update the app, restart `src/api.py` so it runs the new code. If it starts at logon from Task Scheduler, restart that task, or sign out and back in.
 
 ---
 
@@ -269,13 +280,13 @@ Set `MONEYTRACKER_MODE=demo` before the app is imported (on PythonAnywhere, in t
 - Your transactions are stored in a SQLite database, `src/data/personal/moneytracker.db` (or in the folder `MONEYTRACKER_DATA_DIR` names). The folder is created on first run and is gitignored, so your data stays out of the repository.
 - Before every import, undo of an import, or merge of two categories, a copy of the database goes in the `backups` folder next to it. Editing makes a copy too, at most once every 10 minutes, so a burst of changes doesn't push out older copies. The newest 20 are kept. To restore one, stop the app and copy it over `moneytracker.db`.
 - **Export CSV** on the Transactions page downloads every transaction, for a spreadsheet or your own backups.
-- A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups` (for example `…-before-upgrade-to-v3.db`, the version that added budgets and trips).
+- A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups` (for example `…-before-upgrade-to-v4.db`, the version that added tags and splits; v3 added budgets and trips).
 - **Coming from the CSV version?** On its first start, the app moves your transactions from `root.csv` into the database, checks that the number of transactions and every month's total match, and renames the file to `root.migrated-<date>.csv`. Keep that file until you're happy with the result. An older version of the app only reads `root.csv`, so to go back to one, rename the file back (changes made since won't be in it).
 - **Counted twice?** An older version matched imports to your past transactions by description, so a statement whose purchases the bank printed differently from your old CSV could add them a second time. To list any copies, from `src/`:
   ```bash
   python -m core.duplicates
   ```
-  Or use **Copies** in Settings, which does the same. The command lists each copy with the transaction it repeats, and the groups it left alone because they could be real repeats (two different shops, or the same shop with different names it can't tell apart). Add `--remove` to delete the copies; a backup is made first. A category you set yourself on a copy moves to the transaction kept. When an imported statement shows more purchases than the old CSV (two plane tickets where the CSV had one), the statement's are kept. Running it again after `--remove` finds nothing more.
+  Or use **Copies** in Settings, which does the same. The command lists each copy with the transaction it repeats, and the groups it left alone because they could be real repeats (two different shops, or the same shop with different names it can't tell apart). Add `--remove` to delete the copies; a backup is made first. A category you set yourself on a copy moves to the transaction kept, and so do its tags, and its split if the one kept isn't split. When an imported statement shows more purchases than the old CSV (two plane tickets where the CSV had one), the statement's are kept. Running it again after `--remove` finds nothing more.
 - On import, a credit is left out if its description contains one of the phrases in `src/config/statement_rules.json` (card payments, cashback redemptions). Every other credit is kept as a refund. If a payment line gets through, add its wording there.
 - The categories you start with, and whether each is a need or a want, come from `src/config/necessity_mapping.json` the first time the app starts. After that, change them on the Settings page.
 - The seed keywords are in `src/config/rule_mapping.json`. Your own rules are kept in the database and changed on the Settings page.

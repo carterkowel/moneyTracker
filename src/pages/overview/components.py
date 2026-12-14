@@ -2,12 +2,13 @@
 from urllib.parse import urlencode
 
 import dash_bootstrap_components as dbc
+import pandas as pd
 from dash import dcc, html
 
 from core import fmt, merchant
 from core.overview import ALL, NEEDS, WANTS
 from core.parsers import card_label
-from core.plot_theme import NECESSITY_COLORS
+from core.plot_theme import NECESSITY_COLORS, NEUTRAL, paint
 
 GROUPS = [
     {"label": "Category", "value": "Category"},
@@ -100,7 +101,7 @@ def split_bar(needs, wants):
     parts = [(name, amount) for name, amount in [(NEEDS, needs), (WANTS, wants)] if amount > 0]
     label = ", ".join(f"{name} {fmt.percent(amount / whole)}" for name, amount in parts)
     return html.Div(
-        [html.Span(style={"flexGrow": amount, "background": NECESSITY_COLORS[name]}) for name, amount in parts],
+        [html.Span(style={"flexGrow": amount, "background": paint(NECESSITY_COLORS[name])}) for name, amount in parts],
         className="mt-split", role="img", **{"aria-label": label},
     )
 
@@ -167,7 +168,7 @@ def _spark(habit, color):
         if whole > 0:
             share = bad / whole
             said.append(f"{name} {fmt.percent(share)}")
-            bars.append(html.Span(className="mt-spark-bar", style={"height": f"{share * 100:.1f}%", "background": color},
+            bars.append(html.Span(className="mt-spark-bar", style={"height": f"{share * 100:.1f}%", "background": paint(color)},
                                   title=f"{name}: {fmt.percent(share)} {label} "
                                         f"({fmt.money(bad, cents=False)} of {fmt.money(whole, cents=False)})"))
         else:
@@ -183,8 +184,8 @@ def _spark(habit, color):
 
 
 def _habit(habit, colors):
-    good_color = colors.get(habit.good_category, "#9A9A9A")
-    bad_color = colors.get(habit.bad_category, "#9A9A9A")
+    good_color = colors.get(habit.good_category, NEUTRAL)
+    bad_color = colors.get(habit.bad_category, NEUTRAL)
     share, typical = habit.share, habit.typical_share
     if share is None:
         verdict = html.Span("Nothing in either", className="mt-habit-share")
@@ -199,7 +200,7 @@ def _habit(habit, colors):
 
     parts = [(habit.good_label, habit.good, good_color), (habit.bad_label, habit.bad, bad_color)]
     bar = html.Div(
-        [html.Span(style={"flexGrow": amount, "background": color}) for _, amount, color in parts if amount > 0],
+        [html.Span(style={"flexGrow": amount, "background": paint(color)}) for _, amount, color in parts if amount > 0],
         className="mt-split mt-habit-bar", role="img",
         **{"aria-label": ", ".join(f"{name} {fmt.money(amount, cents=False)}" for name, amount, _ in parts)},
     )
@@ -248,7 +249,7 @@ def _budget_meter(value, limit, mark, color, label):
     """A thin bar: `value` filled in the category's color, against `limit`, with a tick at `mark`."""
     scale = max(limit, value, 0.01)
     return html.Div([
-        html.Div(className="mt-meter-fill", style={"width": f"{value / scale * 100:.1f}%", "background": color}),
+        html.Div(className="mt-meter-fill", style={"width": f"{value / scale * 100:.1f}%", "background": paint(color)}),
         html.Div(className="mt-meter-target", style={"left": f"calc({mark / scale * 100:.1f}% - 1px)"}),
     ], className="mt-meter-track mt-budget-track", role="img", **{"aria-label": label})
 
@@ -420,7 +421,7 @@ def _drill(kind, value, children, keyed=False):
 
 
 def _swatch(color):
-    return html.Span(className="mt-swatch", style={"background": color}, **HIDDEN_ICON)
+    return html.Span(className="mt-swatch", style={"background": paint(color)}, **HIDDEN_ICON)
 
 
 def _change_cell(change, in_month, judged=True):
@@ -516,11 +517,18 @@ def detail_dialog():
 
 
 def _category_cell(row):
-    """The category, and for spending a trip counts as travel, what it was and the trip."""
+    """
+    The category, with what it was and the trip for spending a trip counts
+    as travel, and a word for part of a split transaction.
+    """
+    notes = []
     trip = getattr(row, "Trip", None)
-    if not isinstance(trip, str):
-        return row.Category
-    return [row.Category, html.Span(f"{row.MovedFrom}, on {trip}", className="mt-subtle d-block")]
+    if isinstance(trip, str):
+        notes.append(f"{row.MovedFrom}, on {trip}")
+    if pd.notna(getattr(row, "Part", None)):
+        notes.append("Part of a split")
+    return [row.Category, *(html.Span(note, className="mt-subtle d-block") for note in notes)] if notes \
+        else row.Category
 
 
 def detail_body(rows, search):
@@ -550,7 +558,8 @@ def detail_body(rows, search):
         ]),
     ], className="mt-data-table")
 
-    summary = f"{fmt.plural(len(rows), 'transaction')} · {fmt.money(rows['Amount'].sum())}"
+    count = rows["id"].nunique() if "id" in rows else len(rows)  # a split one has a row per part
+    summary = f"{fmt.plural(count, 'transaction')} · {fmt.money(rows['Amount'].sum())}"
     if len(rows) > DETAIL_LIMIT:
         summary += f". Showing the latest {DETAIL_LIMIT}."
     return [

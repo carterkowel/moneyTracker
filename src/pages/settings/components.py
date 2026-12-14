@@ -1,5 +1,6 @@
-"""The pieces of the Settings page: categories, trips, rules, merchant names and the categorizer."""
+"""The pieces of the Settings page: categories, trips, tags, rules, merchant names and the categorizer."""
 import datetime as dt
+from urllib.parse import urlencode
 
 import pandas as pd
 
@@ -9,6 +10,7 @@ import dash_bootstrap_components as dbc
 from core import db, fmt, merchant
 from core.categorize import AUTO_CHOICES, MIN_EXAMPLES, Rule
 from core.parsers import card_label
+from core.plot_theme import paint
 from core.duplicates import set_key
 from core.repo import NECESSITIES
 
@@ -22,7 +24,7 @@ def _plural(n, word, plural=None):
 
 
 def swatch(color):
-    return html.Span(className="mt-swatch", style={"backgroundColor": color})
+    return html.Span(className="mt-swatch", style={"backgroundColor": paint(color)})
 
 
 def next_color(used):
@@ -159,6 +161,54 @@ def trip_form(editable):
                                 disabled=not editable),
         ], className="mt-field-wide"),
         html.Div(dbc.Button("Add trip", id="trip-add", color="primary", disabled=not editable),
+                 className="align-self-end"),
+    ], className="mt-filter-row")
+
+
+# ---------- Tags ----------
+
+def tags_table(found, editable):
+    """
+    Args:
+        found (pd.DataFrame): From core.tags.tags().
+    """
+    if found.empty:
+        return html.P("No tags yet. On the Transactions page, tick some transactions and choose Tag.",
+                      className="text-secondary small")
+    rows = []
+    for tag in found.itertuples(index=False):
+        rows.append(html.Tr([
+            html.Td(dcc.Link(tag.name, href="/transactions?" + urlencode({"tag": tag.name}))),
+            html.Td(f"{tag.transactions:,}", className="text-end mt-amount"),
+            html.Td(fmt.money(tag.total, cents=False), className="text-end mt-amount"),
+            html.Td(_days(tag.first, tag.last) if tag.first else "–", className=f"mt-nowrap {WIDE}"),
+            html.Td(dbc.Switch(id={"type": "tag-left-out", "tag": tag.name}, value=bool(tag.left_out),
+                               label=html.Span(f"Leave {tag.name} out of your spending", className="visually-hidden"),
+                               disabled=not editable, className="mb-0")),
+            html.Td(dbc.Button("Delete", id={"type": "tag-delete", "tag": tag.name}, color="link", size="sm",
+                               className="p-0 text-danger", disabled=not editable), className="text-end"),
+        ]))
+    return dbc.Table([
+        html.Thead(html.Tr([
+            html.Th("Tag"), html.Th("Transactions", className="text-end"), html.Th("Total", className="text-end"),
+            html.Th("Dates", className=WIDE), html.Th("Not my spending"),
+            html.Th(html.Span("Delete", className="visually-hidden")),
+        ])),
+        html.Tbody(rows),
+    ], size="sm", className="mt-table", responsive=True)
+
+
+def tag_rename_form(names, editable):
+    return html.Div([
+        html.Div([
+            dbc.Label("Rename", html_for="tag-rename-from", className="mt-label"),
+            dcc.Dropdown(id="tag-rename-from", options=names, placeholder="Tag", disabled=not editable),
+        ], className="mt-field-wide"),
+        html.Div([
+            dbc.Label("To", html_for="tag-rename-to", className="mt-label"),
+            dbc.Input(id="tag-rename-to", placeholder="New name", maxLength=30, disabled=not editable),
+        ], className="mt-field-wide"),
+        html.Div(dbc.Button("Rename", id="tag-rename", color="primary", outline=True, disabled=not editable),
                  className="align-self-end"),
     ], className="mt-filter-row")
 

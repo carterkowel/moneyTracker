@@ -4,7 +4,7 @@ from dash import dcc, html
 
 from components.period_filter import MANUAL, MANUAL_OPTION, period_filter, recent_preset
 from core import fmt
-from core.plot_theme import BUDGET_COLORS, GRAPH_CONFIG
+from core.plot_theme import BUDGET_COLORS, GRAPH_CONFIG, paint
 
 TARGETS = {"Needs": 50, "Wants": 30, "Savings": 20}
 
@@ -76,7 +76,7 @@ def _meter(name, amount, share, base_label):
     return html.Div([
         html.Div(name, className="mt-meter-name"),
         html.Div([
-            html.Div(className="mt-meter-fill", style={"width": f"{fill:.1f}%", "background": BUDGET_COLORS[name]}),
+            html.Div(className="mt-meter-fill", style={"width": f"{fill:.1f}%", "background": paint(BUDGET_COLORS[name])}),
             html.Div(className="mt-meter-target", style={"left": f"{target}%"}),
         ], className="mt-meter-track", role="img",
             **{"aria-label": f"{name}: {percent:.0f}% of {base_label}, target {target}%"}),

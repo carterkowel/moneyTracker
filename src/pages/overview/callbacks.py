@@ -18,7 +18,7 @@ from core.overview import group_table as group_rows
 from core.overview import top_merchants, unfinished
 from core.parsers import card_label
 from core.periods import filter_period, monthly_totals
-from core.plot_theme import empty_figure, monthly_columns, series_colors
+from core.plot_theme import empty_figure, is_dark, monthly_columns, series_colors
 from .components import (
     budgets_panel, budgets_prompt, detail_body, eating_out_panel, group_table, habits_panel, headline_tiles, merchants_table,
     series_name,
@@ -42,22 +42,22 @@ def selection(preset, year, start, end, card, category, categories):
     every category (for the panels that compare categories), and all your
     transactions. Trips are applied to each.
     """
-    df = trips.apply(repo.load_transactions(), repo.trips(), categories)
+    df = trips.apply(repo.load_transactions(spending=True), repo.trips(), categories)
     rows, months = filter_period(df, preset, year, start, end)
     return narrow(rows, card, category), months, df["Date"].max(), narrow(rows, card), df
 
 
 def chart_note(open_months, data_end):
-    """What the lighter columns mean, if there are any."""
+    """What the faded columns mean, if there are any."""
     note = "Click a month to list its transactions."
     if not open_months:
         return note
     this_month = pd.Timestamp.today().to_period("M")
     if open_months == [this_month]:
-        return f"{note} The lighter column is {fmt.month_name(this_month)}, which isn't over yet."
+        return f"{note} The faded column is {fmt.month_name(this_month)}, which isn't over yet."
     runs_to = f"{data_end:%b} {data_end.day}, {data_end.year}"
-    lighter = "The lighter column is a month" if len(open_months) == 1 else "Lighter columns are months"
-    return f"{note} {lighter} your data doesn't cover in full yet: it runs to {runs_to}."
+    faded = "The faded column is a month" if len(open_months) == 1 else "Faded columns are months"
+    return f"{note} {faded} your data doesn't cover in full yet: it runs to {runs_to}."
 
 
 def short_span(months):
@@ -90,13 +90,15 @@ def unjudged(group, categories):
     Output("ov-merchants", "children"),
     *(Input(component_id, prop) for component_id, prop in FILTERS),
     Input("ov-group", "value"),
+    Input("mt-theme", "data"),
 )
-def update_overview(preset, year, start, end, card, category, group):
+def update_overview(preset, year, start, end, card, category, group, theme):
+    dark = is_dark(theme)
     categories = repo.categories()
     rows, months, data_end, on_cards, everything = selection(preset, year, start, end, card, category, categories)
     if rows.empty:
         message = "No transactions match these filters."
-        return message, [], [], True, [], True, [], True, empty_figure(message), [], "", [], []
+        return message, [], [], True, [], True, [], True, empty_figure(message, dark=dark), [], "", [], []
 
     config = load_habits()
     h = headline(rows, months, data_end=data_end, set_aside=config["set_aside"])
@@ -120,14 +122,15 @@ def update_overview(preset, year, start, end, card, category, group):
         budget_panel = []
 
     reference = ("Typical month", h.typical)
-    figure = monthly_columns(totals, group, order, colors, names, reference=reference, unfinished=open_months)
+    figure = monthly_columns(totals, group, order, colors, names, reference=reference, unfinished=open_months,
+                             dark=dark)
     legend = chart_legend([(names[value], colors[value]) for value in order], reference)
     note = chart_note(open_months, data_end)
 
     subtitle = " · ".join([
         fmt.month_range(months),
         fmt.plural(rows["Card"].nunique(), "card"),
-        fmt.plural(len(rows), "transaction"),
+        fmt.plural(rows["id"].nunique(), "transaction"),  # a split one has a row per part
     ])
     review_count = len(repo.needs_review(categorize.auto_threshold()))
     table = group_rows(rows, months, group, h.month, h.average_months, order)

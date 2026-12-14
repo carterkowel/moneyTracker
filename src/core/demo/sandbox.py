@@ -91,8 +91,16 @@ def _build_template(path, today):
             _remove(old)
 
 
+GIFTS_TAG = "Gifts"
+
+
 def _starting_settings(conn, rows):
-    """A few budgets, and the generator's trips that fall in the data, so those features have something to show."""
+    """
+    A few budgets, the generator's trips that fall in the data, a tag and two
+    splits, so those features have something to show.
+    """
+    from core import splits  # splits imports db, which imports this module
+
     conn.executemany("UPDATE categories SET budget_cents = ? WHERE name = ?",
                      [(dollars * 100, name) for name, dollars in generator.BUDGETS.items()])
     days = {t.date for t in rows}
@@ -103,6 +111,24 @@ def _starting_settings(conn, rows):
             if first <= start and end <= last:
                 conn.execute("INSERT INTO trips (name, first_day, last_day) VALUES (?, ?, ?)",
                              (name, start.isoformat(), end.isoformat()))
+
+    # December's bigger shopping is gifts
+    conn.execute("INSERT INTO tags (name) VALUES (?)", (GIFTS_TAG,))
+    conn.execute("INSERT INTO transaction_tags (transaction_id, tag) SELECT id, ? FROM transactions "
+                 "WHERE category = 'Shopping' AND substr(date, 6, 2) = '12' AND amount_cents >= 2500", (GIFTS_TAG,))
+
+    # The latest Costco run was part shopping, and the biggest dinner of the last three months was shared
+    costco = conn.execute("SELECT id, amount_cents FROM transactions WHERE description_raw LIKE 'COSTCO%' "
+                          "AND amount_cents > 0 ORDER BY date DESC LIMIT 1").fetchone()
+    if costco:
+        shopping = costco[1] * 3 // 10 // 100 * 100  # about 30%, in whole dollars
+        splits.write(conn, costco[0], [("Groceries", costco[1] - shopping), ("Shopping", shopping)])
+    since = (last - dt.timedelta(days=90)).isoformat()
+    dinner = conn.execute("SELECT id, amount_cents FROM transactions WHERE category = 'Restaurants' AND date >= ? "
+                          "ORDER BY amount_cents DESC LIMIT 1", (since,)).fetchone()
+    if dinner:
+        yours = dinner[1] // 3
+        splits.write(conn, dinner[0], [("Restaurants", yours), (None, dinner[1] - yours)])
 
 
 # ---------- One visitor's sandbox ----------

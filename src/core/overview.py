@@ -259,15 +259,16 @@ def top_merchants(rows, n=TOP_MERCHANTS):
     Where the most money went.
 
     Returns:
-        pd.DataFrame: Columns merchant, purchases (how many charges), total and
-        category (the one most of its transactions have), biggest total first.
+        pd.DataFrame: Columns merchant, purchases (how many charges; the parts
+        of a split one count once), total and category (the one most of its
+        transactions have), biggest total first.
     """
     columns = ["merchant", "purchases", "total", "category"]
     if rows.empty:
         return pd.DataFrame(columns=columns)
     frame = pd.DataFrame({
         "merchant": merchant_names(rows),
-        "charge": (rows["Amount"] > 0).astype("int64"),
+        "charge": ((rows["Amount"] > 0) & ~(rows["id"].duplicated() if "id" in rows else False)).astype("int64"),
         "total": rows["Amount"],
         "category": rows["Category"],
     })

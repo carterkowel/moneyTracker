@@ -2,6 +2,7 @@
 from dash import html
 
 from core.fmt import money
+from core.plot_theme import paint
 
 HIDDEN = {"aria-hidden": "true"}
 
@@ -12,7 +13,7 @@ def chart_legend(series, reference=None):
         series (list): (name, color) for each series, in the chart's order.
         reference (tuple): (label, amount) for the chart's dashed line, listed last.
     """
-    items = [html.Li([html.Span(className="mt-key", style={"background": color}, **HIDDEN), name])
+    items = [html.Li([html.Span(className="mt-key", style={"background": paint(color)}, **HIDDEN), name])
              for name, color in series]
     if reference is not None:
         label, amount = reference

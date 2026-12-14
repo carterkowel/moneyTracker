@@ -8,10 +8,10 @@ from dash import dcc, html
 
 from core import fmt
 from core.cards.catalog import OTHER
-from core.plot_theme import NEEDS_COLOR, WANTS_COLOR
+from core.plot_theme import NEEDS_COLOR, WANTS_COLOR, paint
 
-NOW_COLOR = NEEDS_COLOR  # your cards today, in the navy accent
-BAR_COLOR = WANTS_COLOR  # every other option, in its lighter step
+NOW_COLOR = NEEDS_COLOR  # your cards today, in the stronger step of the navy accent
+BAR_COLOR = WANTS_COLOR  # every other option, in its softer step
 BONUS_ROWS = 3  # bonus rates on the add-a-card form
 PER = {"month": "a month", "year": "a year"}
 PER_SHORT = {"month": "/mo", "year": "/yr"}
@@ -164,7 +164,7 @@ def ranking_table(rows, first_year, now_value=None):
             html.Td(fmt.money(rewards, cents=False), className="mt-num"),
             html.Td(html.Div([
                 html.Span(html.Span(className="mt-bar", style={
-                    "width": f"{width:.1f}%", "background": NOW_COLOR if row.is_now else BAR_COLOR}),
+                    "width": f"{width:.1f}%", "background": paint(NOW_COLOR if row.is_now else BAR_COLOR)}),
                     className="mt-bar-track"),
                 html.Span(fmt.money(kept, cents=False), className="mt-bar-value"),
             ], className="mt-bar-cell")),

@@ -53,7 +53,7 @@ def panel():
                 html.Label("Card", htmlFor="demo-bank-card", className="form-label small mb-1"),
                 dcc.Dropdown(id="demo-bank-card", clearable=False, value=generator.EVERYDAY,
                              options=[{"label": name, "value": card} for card, name in generator.CARDS.items()]),
-            ], className="mt-field"),
+            ], className="mt-field mt-field-wide"),
             html.Div([
                 html.Label("Statement", htmlFor="demo-bank-period", className="form-label small mb-1"),
                 dcc.Dropdown(id="demo-bank-period", clearable=False, value=default.key,

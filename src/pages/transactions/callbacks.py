@@ -1,7 +1,7 @@
 """
 The Transactions page: review the categorizer's suggestions, change
-categories and notes in the table, edit a transaction's details, and undo
-the last change.
+categories and notes in the table, tag transactions, split one across
+categories, edit a transaction's details, and undo the last change.
 
 Every callback that changes data checks on the server that changes can be
 saved (in the demo, that the visitor has a sandbox), since a request can be
@@ -12,8 +12,9 @@ import datetime as dt
 from dash import ALL, Input, Output, Patch, State, callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
-from core import categorize, repo
-from .components import REVIEW_PAGE, grid_rows, in_view, review_panel, similar_ids
+from core import categorize, repo, splits, tags
+from core.fmt import money
+from .components import REVIEW_PAGE, grid_rows, in_view, review_panel, similar_ids, tags_on, view_options
 
 INLINE = {"display": "inline-block"}
 HIDDEN = {"display": "none"}
@@ -40,7 +41,7 @@ def review_section(df, limit):
 
 def view_rows(df, view):
     review_ids = repo.needs_review(categorize.auto_threshold())
-    return grid_rows(in_view(df, view, review_ids), review_ids)
+    return grid_rows(in_view(df, view, review_ids), review_ids, splits.all_parts())
 
 
 def message(text, ok=True):
@@ -202,7 +203,11 @@ def set_selected(n_clicks, selected, category, view, limit):
         before = repo.set_category([int(row["id"]) for row in selected], category)
     except (ValueError, PermissionError) as e:
         return refused(e)
-    return after_change(view, limit, f"Set {_plural(len(before), 'transaction')} to {category}.", {"snapshot": before})
+    text = f"Set {_plural(len(before), 'transaction')} to {category}."
+    joined = sum(1 for row in before if row["splits"])
+    if joined:
+        text += f" {_plural(joined, 'split one is', 'split ones are')} in one piece again."
+    return after_change(view, limit, text, {"snapshot": before})
 
 
 @callback(
@@ -282,6 +287,243 @@ def save_details(n_clicks, transaction_id, date, amount, notes, view, limit):
 @callback(Output("details-dialog", "is_open", allow_duplicate=True), Input("details-cancel", "n_clicks"),
           prevent_initial_call=True)
 def close_details(_n_clicks):
+    return False
+
+
+# ---------- Tags ----------
+
+def _tags_on(ids):
+    found = tags.of(ids)
+    counts = {}
+    for names in found.values():
+        for name in names:
+            counts[name] = counts.get(name, 0) + 1
+    return tags_on(sorted(counts.items(), key=lambda item: item[0].lower()), len(ids))
+
+
+def _tag_options():
+    return [html.Option(value=name) for name in tags.names()]
+
+
+@callback(
+    Output("tag-dialog", "is_open"),
+    Output("tag-ids", "data"),
+    Output("tag-title", "children"),
+    Output("tag-current", "children"),
+    Output("tag-options", "children"),
+    Output("tag-name", "value"),
+    Output("tag-error", "children"),
+    Output("tx-message", "children", allow_duplicate=True),
+    Input("tag-open", "n_clicks"),
+    State("tx-grid", "selectedRows"),
+    prevent_initial_call=True,
+)
+def open_tags(n_clicks, selected):
+    if not repo.writable() or not n_clicks:
+        raise PreventUpdate
+    if not selected:
+        return (False, *[no_update] * 6, message("Tick the transactions to tag first.", ok=False))
+    ids = [int(row["id"]) for row in selected]
+    title = f"Tag {_plural(len(ids), 'transaction')}" if len(ids) > 1 else f"Tag {selected[0]['Description']}"
+    return True, ids, title, _tags_on(ids), _tag_options(), "", None, no_update
+
+
+def tag_outputs():
+    return [
+        *change_outputs(),
+        Output("tag-current", "children", allow_duplicate=True),
+        Output("tag-options", "children", allow_duplicate=True),
+        Output("tag-name", "value", allow_duplicate=True),
+        Output("tag-error", "children", allow_duplicate=True),
+        Output("tx-view", "options", allow_duplicate=True),
+    ]
+
+
+def _after_tags(ids, view, limit, text, before):
+    return (*after_change(view, limit, text, {"snapshot": before}), _tags_on(ids), _tag_options(), "", None,
+            view_options(tags.names()))
+
+
+@callback(
+    *tag_outputs(),
+    Input("tag-add", "n_clicks"),
+    Input("tag-name", "n_submit"),
+    State("tag-ids", "data"),
+    State("tag-name", "value"),
+    State("tx-view", "value"),
+    State("review-limit", "data"),
+    prevent_initial_call=True,
+)
+def add_tag(_clicks, _submit, ids, name, view, limit):
+    if not repo.writable() or not ids:
+        raise PreventUpdate
+    before = repo.snapshot(ids)
+    try:
+        name, added = tags.add(ids, name or "")
+    except (ValueError, PermissionError) as e:
+        return (*[no_update] * 8, str(e), no_update)
+    if not added:
+        text = f"{'They all have' if len(ids) > 1 else 'It has'} {name} already."
+    else:
+        text = f"Added {name} to {_plural(added, 'transaction')}."
+    return _after_tags(ids, view, limit, text, before)
+
+
+@callback(
+    *tag_outputs(),
+    Input({"type": "tag-remove", "tag": ALL}, "n_clicks"),
+    State("tag-ids", "data"),
+    State("tx-view", "value"),
+    State("review-limit", "data"),
+    prevent_initial_call=True,
+)
+def remove_tag(_clicks, ids, view, limit):
+    if not repo.writable() or not ids or not isinstance(ctx.triggered_id, dict) or not ctx.triggered[0]["value"]:
+        raise PreventUpdate  # new buttons appearing, not a click
+    name = ctx.triggered_id["tag"]
+    before = repo.snapshot(ids)
+    try:
+        removed = tags.remove(ids, name)
+    except PermissionError as e:
+        return (*[no_update] * 8, str(e), no_update)
+    return _after_tags(ids, view, limit, f"Took {name} off {_plural(removed, 'transaction')}.", before)
+
+
+@callback(Output("tag-dialog", "is_open", allow_duplicate=True), Input("tag-close", "n_clicks"),
+          prevent_initial_call=True)
+def close_tags(_n_clicks):
+    return False
+
+
+# ---------- Splitting one ----------
+
+PARTS = range(splits.MAX_PARTS)
+
+
+@callback(
+    Output("split-dialog", "is_open"),
+    Output("split-id", "data"),
+    Output("split-total", "data"),
+    Output("split-summary", "children"),
+    Output({"type": "split-category", "i": ALL}, "value"),
+    Output({"type": "split-amount", "i": ALL}, "value"),
+    Output("split-count", "data"),
+    Output("split-remove", "style"),
+    Output("split-error", "children"),
+    Output("tx-message", "children", allow_duplicate=True),
+    Input("split-open", "n_clicks"),
+    State("tx-grid", "selectedRows"),
+    prevent_initial_call=True,
+)
+def open_split(n_clicks, selected):
+    if not repo.writable() or not n_clicks:
+        raise PreventUpdate
+    unchanged = [no_update] * splits.MAX_PARTS  # a pattern (ALL) output takes a list
+    nothing = [no_update, no_update, no_update, unchanged, unchanged, no_update, no_update, no_update]
+    if not selected or len(selected) != 1:
+        return (False, *nothing, message("Tick one transaction to split it.", ok=False))
+    [row] = repo.snapshot([int(selected[0]["id"])]) or [None]
+    if row is None:
+        return (False, *nothing, message("That transaction isn't in your data anymore.", ok=False))
+    found = splits.parts(row["id"])
+    if found:
+        categories = [p["category"] or splits.PAID_BACK for p in found]
+        amounts = [p["amount"] for p in found]
+    else:  # the whole of it in its category; the empty amount gets what the other parts don't
+        categories, amounts = [row["category"], None], [None, None]
+    count = max(2, len(categories))
+    categories += [None] * (splits.MAX_PARTS - len(categories))
+    amounts += [None] * (splits.MAX_PARTS - len(amounts))
+    summary = f"{row['description_raw']} · {row['date']} · {money(row['amount_cents'] / 100)}"
+    return (True, row["id"], row["amount_cents"], summary, categories, amounts, count,
+            INLINE if found else HIDDEN, None, no_update)
+
+
+@callback(Output("split-count", "data", allow_duplicate=True), Input("split-more", "n_clicks"),
+          State("split-count", "data"), prevent_initial_call=True)
+def add_part(n_clicks, count):
+    if not n_clicks or (count or 2) >= splits.MAX_PARTS:
+        raise PreventUpdate
+    return (count or 2) + 1
+
+
+@callback(Output({"type": "split-row", "i": ALL}, "style"), Output("split-more", "style"),
+          Input("split-count", "data"))
+def show_parts(count):
+    count = count or 2
+    return [None if i < count else HIDDEN for i in PARTS], HIDDEN if count >= splits.MAX_PARTS else None
+
+
+@callback(
+    Output("split-left", "children"),
+    Input({"type": "split-amount", "i": ALL}, "value"),
+    Input("split-count", "data"),
+    State("split-total", "data"),
+)
+def parts_so_far(amounts, count, total):
+    if total is None:
+        return None
+    entered = [a for a in amounts[:count or 2] if a not in (None, "")]
+    try:
+        so_far = sum(repo.to_cents(a) for a in entered)
+    except (TypeError, ValueError):
+        return None
+    left = total - so_far
+    if not left:
+        return f"The parts add up to {money(total / 100)}."
+    return f"{money(so_far / 100)} of {money(total / 100)} so far: {money(left / 100)} left."
+
+
+@callback(
+    *change_outputs(),
+    Output("split-dialog", "is_open", allow_duplicate=True),
+    Output("split-error", "children", allow_duplicate=True),
+    Input("split-save", "n_clicks"),
+    State("split-id", "data"),
+    State({"type": "split-category", "i": ALL}, "value"),
+    State({"type": "split-amount", "i": ALL}, "value"),
+    State("split-count", "data"),
+    State("tx-view", "value"),
+    State("review-limit", "data"),
+    prevent_initial_call=True,
+)
+def save_split(n_clicks, transaction_id, categories, amounts, count, view, limit):
+    if not repo.writable() or not n_clicks or transaction_id is None:
+        raise PreventUpdate
+    count = count or 2
+    rows = [{"category": c, "amount": a} for c, a in zip(categories[:count], amounts[:count])]
+    try:
+        before = splits.split(transaction_id, rows)
+    except (ValueError, PermissionError) as e:
+        return no_update, no_update, no_update, no_update, no_update, True, str(e)
+    found = splits.parts(transaction_id)
+    text = f"Split {before[0]['description_raw']} into {len(found)} parts."
+    return (*after_change(view, limit, text, {"snapshot": before}), False, None)
+
+
+@callback(
+    *change_outputs(),
+    Output("split-dialog", "is_open", allow_duplicate=True),
+    Input("split-remove", "n_clicks"),
+    State("split-id", "data"),
+    State("tx-view", "value"),
+    State("review-limit", "data"),
+    prevent_initial_call=True,
+)
+def remove_split(n_clicks, transaction_id, view, limit):
+    if not repo.writable() or not n_clicks or transaction_id is None:
+        raise PreventUpdate
+    try:
+        before = splits.unsplit(transaction_id)
+    except PermissionError as e:
+        return (*refused(e), False)
+    text = f"{before[0]['description_raw']} is in one piece again, in {before[0]['category']}."
+    return (*after_change(view, limit, text, {"snapshot": before}), False)
+
+
+@callback(Output("split-dialog", "is_open", allow_duplicate=True), Input("split-cancel", "n_clicks"),
+          prevent_initial_call=True)
+def close_split(_n_clicks):
     return False
 
 

@@ -27,7 +27,7 @@ def found():
     ("COMPASS CARD", "COMPASS WEB", True),
     ("R & B ALE & PIZZA HOUSE", "R&B ALE AND PIZZA HOUSE", True),
     ("AIR CAN", "AIR CANADA", True),
-    ("EAST WEST MARKET", "KIN'S FARM KER", False),
+    ("JJ BEAN", "PHO HOA", False),
     ("RE", "SAKU ROBSON", False),
 ])
 def test_names_that_look_alike(a, b, same):
@@ -45,13 +45,13 @@ def test_one_purchase_printed_two_ways_is_one_copy(data_dir):
 
 
 def test_repeats_that_may_be_real_are_kept(data_dir):
-    add("2024-07-31", 2.99, "EAST WEST MARKET", category="Groceries")  # two shops, the same price
-    add("2024-07-31", 2.99, "KIN'S FARM KER", category="Groceries")
+    add("2025-04-12", 4.50, "JJ BEAN", category="Restaurants")  # two shops, the same price
+    add("2025-04-12", 4.50, "PHO HOA", category="Restaurants")
     add("2025-06-02", 3.20, "CALGARY TRANSIT")  # two fares
     add("2025-06-02", 3.20, "CALGARY TRANSIT")
     assert found().empty
     with db.connect() as conn:
-        assert duplicates.left_alone(conn) == [("2024-07-31", 2.99, "scotia_scene", ["EAST WEST MARKET", "KIN'S FARM KER"])]
+        assert duplicates.left_alone(conn) == [("2025-04-12", 4.5, "scotia_scene", ["JJ BEAN", "PHO HOA"])]
 
 
 def test_two_purchases_printed_two_ways_leave_two(data_dir):

@@ -4,19 +4,19 @@ import dash
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
-from core import categorize, repo, trips
+from core import categorize, repo, tags, trips
 from config import settings
 from core.score import TARGET_SETTING
 from .components import (
     backtest_result, categories_table, categorizer_status, category_dialog, rule_form, rules_table,
-    score_panel, threshold_control, trip_form, trips_table,
+    score_panel, tag_rename_form, tags_table, threshold_control, trip_form, trips_table,
 )
 from .callbacks import card_choices, copies_refreshed, last_backtest, merchant_names_refreshed, trip_spending
 from . import callbacks  # noqa: F401 (registers this page's callbacks)
 
 dash.register_page(__name__, path="/settings", title="Settings", order=9)
 
-SECTIONS = [("categories", "Categories and budgets"), ("trips", "Trips"), ("rules", "Rules"),
+SECTIONS = [("categories", "Categories and budgets"), ("trips", "Trips"), ("tags", "Tags"), ("rules", "Rules"),
             ("merchants", "Merchant names"), ("copies", "Copies"), ("categorizer", "Categorizer"),
             ("score", "Eating-out score")]
 PERSONAL_ONLY = {"merchants", "copies"}  # they change files or data the demo doesn't have
@@ -88,6 +88,18 @@ def layout(**kwargs):
             trip_form(editable),
             html.Div(id="trips-message", className="small mt-2"),
         ], id="trips", className="mt-panel"),
+
+        html.Section([
+            html.H2("Tags"),
+            html.P(["Your own labels on transactions, such as a wedding or gifts. Add them on the ",
+                    dcc.Link("Transactions", href="/transactions"), " page: tick transactions and choose Tag. "
+                    "Turn on Not my spending for a tag whose transactions aren't yours to count, such as work "
+                    "expenses that get paid back: totals, budgets and the eating-out score leave them out."],
+                   className="text-secondary small"),
+            html.Div(tags_table(tags.tags(), editable), id="tags-table"),
+            tag_rename_form(tags.names(), editable),
+            html.Div(id="tags-message", className="small mt-2"),
+        ], id="tags", className="mt-panel"),
 
         html.Section([
             html.H2("Rules"),
