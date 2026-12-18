@@ -14,13 +14,14 @@ from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
 from config import settings
-from core import categorize, db, duplicates, merging, repo, tags, trips
+from core import categorize, db, duplicates, merging, repo, score_mqtt, tags, trips
 from core.categorize import backtest
 from core.parsers import CARD_NAMES, card_label
 from core.parsers.common import DEMO_CARDS
 from core.score import TARGET_SETTING
 from .components import (
-    backtest_result, categories_table, categorizer_status, color_options, copies_body, merchant_names_body,
+    backtest_result, categories_table, categorizer_status, color_options, copies_body, gadget_status,
+    merchant_names_body,
     next_color, rules_table, score_now, tags_table, trips_table,
 )
 
@@ -670,3 +671,20 @@ def save_target(n_clicks, target):
     repo.set_setting(TARGET_SETTING, float(target) if target else None)
     text = f"Target set to ${target:,.0f} a month." if target else "Using your typical month as the target."
     return message(text), score_now(repo.spending_score())
+
+
+@callback(
+    Output("score-sent", "children"),
+    Input("score-send", "n_clicks"),
+    prevent_initial_call=True,
+)
+def send_score(n_clicks):
+    """Send the score to the gadget's broker now, changed or not."""
+    if settings.DEMO_MODE or not n_clicks:
+        raise PreventUpdate
+    broker = score_mqtt.broker_from_env()
+    try:
+        score_mqtt.send(force=True, broker=broker)
+    except score_mqtt.SendError:
+        pass  # recorded in the status shown below
+    return gadget_status(broker, score_mqtt.status())

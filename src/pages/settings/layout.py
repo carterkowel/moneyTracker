@@ -1,10 +1,9 @@
-import os
 
 import dash
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
-from core import categorize, repo, tags, trips
+from core import categorize, repo, score_mqtt, tags, trips
 from config import settings
 from core.score import TARGET_SETTING
 from .components import (
@@ -136,7 +135,8 @@ def layout(**kwargs):
         html.Section([
             html.H2("Eating-out score"),
             score_panel(repo.spending_score(), repo.get_setting(TARGET_SETTING), editable,
-                        len(os.getenv("MONEYTRACKER_API_KEY", "")) >= 16, settings.DEMO_MODE),
+                        score_mqtt.broker_from_env(), None if settings.DEMO_MODE else score_mqtt.status(),
+                        settings.DEMO_MODE),
         ], id="score", className="mt-panel"),
 
         category_dialog(),

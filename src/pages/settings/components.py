@@ -506,8 +506,8 @@ def score_now(result):
     ])
 
 
-def score_panel(result, target, editable, api_key_set, demo):
-    """The target the score measures against, the latest score, and how to serve it to a device."""
+def score_panel(result, target, editable, broker, sent, demo):
+    """The target the score measures against, the latest score, and where it's sent for a gadget."""
     typical = result.get("typical")
     hint = (f"Leave it empty to use your typical month, ${typical:,.0f}." if typical
             else "Leave it empty to use your typical month, once you have a few months of data.")
@@ -530,12 +530,39 @@ def score_panel(result, target, editable, api_key_set, demo):
         html.Div(score_now(result), id="score-now", className="mb-3"),
     ]
     if not demo:
-        status = ("Your key is set." if api_key_set else
-                  "Set MONEYTRACKER_API_KEY in .env first, to a random string of at least 16 characters.")
-        parts.append(html.P([
-            "To show it on a device on your network, run ", html.Code("python src/api.py"),
-            ". The device asks for ", html.Code("http://<this computer>:8051/api/spending-score"),
-            " with the key in an ", html.Code("X-API-Key"), " header. ", status,
-            " Tuning: ", html.Code("src/config/spending_score.json"), ".",
-        ], className="text-secondary small mb-0"))
+        parts.append(dcc.Loading(html.Div(gadget_status(broker, sent), id="score-sent"), type="dot"))
     return html.Div(parts)
+
+
+def _local(iso):
+    """A stored UTC time, in this computer's time zone, for people."""
+    when = dt.datetime.fromisoformat(iso).astimezone()
+    return f"{when:%b} {when.day} at {when:%H:%M}"
+
+
+def gadget_status(broker, sent):
+    """
+    Where the score is sent for a gadget (core/score_mqtt.py) and how the last
+    send went, with a button to send it now.
+    """
+    if broker is None:
+        return html.P([
+            "To show it on a desk gadget or phone, even when this computer is off, set up an MQTT broker, "
+            "such as a free EMQX Serverless deployment, in ", html.Code(".env"), " (see ", html.Code(".env.example"),
+            "). The score is then sent whenever it changes, by ", html.Code("python src/publish_score.py --watch"),
+            ". Tuning: ", html.Code("src/config/spending_score.json"), ".",
+        ], className="text-secondary small mb-0")
+    lines = [html.Span(["Sent to ", html.Code(broker.topic), f" on {broker.host}, as a retained message: "
+                        "the gadget gets the latest score whenever it connects."])]
+    if not sent:
+        lines.append(html.Span("Not sent yet."))
+    else:
+        if sent.get("sent_at"):
+            lines.append(html.Span(f"Last sent {_local(sent['sent_at'])}."))
+        if not sent.get("ok"):
+            lines.append(html.Span(f"Last try, {_local(sent['tried_at'])}, failed: {sent['error']}",
+                                   className="text-danger"))
+    return html.Div([
+        html.Div([html.Div(line) for line in lines], className="text-secondary small mb-2"),
+        dbc.Button("Send now", id="score-send", color="secondary", outline=True, size="sm"),
+    ])
