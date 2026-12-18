@@ -100,7 +100,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **Merchant names:** names that look like one merchant (`JJ BEAN COMMERCIAL DRIV` and `JJ BEAN COMMERCIAL DRIVE`), each with **Merge** and **Not the same**, a box to merge any names you pick, and the names you've merged, each of which can be taken apart again. Merges are saved in your data folder (see [Your data](#your-data)). Not in the demo.
 - **Copies:** transactions that are in your data twice, with a button to remove them (after a backup), and same-day, same-amount pairs with different names to check by hand. Mark one **They're different** and it stops showing up. Not in the demo.
 - **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
-- **Eating-out score:** your monthly target for eating out, and last month's score from 1 to 10. See [Spending score API](#spending-score-api).
+- **Eating-out score:** your monthly target for eating out, and last month's score from 1 to 10. See [Spending score](#spending-score).
 
 ---
 
@@ -129,7 +129,7 @@ python -m core.categorize.backtest --months 12
 
 ---
 
-## Spending score API
+## Spending score
 
 A score from 1 to 10 for a small screen, such as a desk gadget, on how last month's eating out went against your target: 10 is well under, 7 is on target, 1 is far over. It counts only eating out (the Restaurants category), leaving out meals on your trips, so a trip can't make a month look good or bad, and it scores a finished month: statements come in once or twice a month, so this month's numbers are never complete. It's last month's result, to beat this month.
 
@@ -159,7 +159,29 @@ So 30% under the target is a 10, and 60% over is a 1.
 | `import_due` | True when last month's statements aren't imported yet, so the score is for the month before. |
 | `rides` | Rides (Evo, Uber and the like) in the month scored, or null without a Rides category. |
 
-**Running it**
+**Sending it to a gadget (MQTT)**
+
+The score is sent to an MQTT broker as a *retained* message: the broker keeps the latest one and hands it to the gadget whenever it connects. The gadget can be anywhere, switched off when you import, and this computer can be off when the gadget reads it. A free [EMQX Serverless](https://www.emqx.com/en/cloud/serverless-mqtt) deployment is plenty: its free monthly allowance (1M session minutes, 1 GB) is far more than one score and one gadget use. (HiveMQ's free Serverless plan closes on December 31, 2026.)
+
+1. Create a free Serverless deployment on EMQX Cloud, and set its monthly spending limit to $0 so it can never cost anything. Under *Access Control*, add two users: one for this computer and one for the gadget, and under *Authorization* allow the gadget's user only to **subscribe** to `moneytracker/score`.
+2. Install the client library: `pip install paho-mqtt` (it's in `requirements.txt`).
+3. Add the cluster to `.env`:
+   ```
+   MONEYTRACKER_MQTT_HOST=abc123.ala.us-east-1.emqxsl.com
+   MONEYTRACKER_MQTT_USER=laptop
+   MONEYTRACKER_MQTT_PASSWORD=its-password
+   ```
+   It uses port 8883 (MQTT over TLS) and the topic `moneytracker/score` unless you set `MONEYTRACKER_MQTT_PORT` or `MONEYTRACKER_MQTT_TOPIC`.
+4. Keep it running from the repository root: `python src/publish_score.py --watch`. Every 2 minutes it works out the score and sends it if it changed, or if a day has passed since it was last sent. It reads `.env` again each time and keeps trying through network outages. On Windows, have Task Scheduler start it at logon with `pythonw.exe` so no window stays open. `python src/publish_score.py` on its own sends it once.
+
+The message is the fields below plus `sent_at`, when it was sent (UTC, ISO 8601), as compact JSON of about 250 bytes. Nothing else leaves your computer: no transactions, merchants or statements. **Settings** shows where it's sent, when it last went and any error, with a **Send now** button.
+
+The gadget connects on port 8883 with TLS and its own user, and subscribes to the topic. A device that checks certificates, such as an ESP32, needs the root certificate the deployment's overview offers for download. For a browser or a phone app, the deployment also takes MQTT over secure WebSockets on port 8084 (`/mqtt`). EMQX stops a deployment after 30 days with no connections; the gadget connecting keeps it going.
+
+**Or ask this computer for it (API)**
+
+The older way: a small server on this computer that the gadget asks, on your network. It only works while this computer is on.
+
 
 1. Add a key to `.env`, a random string of at least 16 characters. To make one: `python -c "import secrets; print(secrets.token_urlsafe(24))"`
    ```
@@ -180,7 +202,7 @@ So 30% under the target is a 10, and 60% over is a 1.
 - Requests are plain HTTP, so someone on the same network who can watch its traffic could read the key and the score. Use it on a network you trust, such as your home Wi-Fi, and don't forward the port to the internet.
 - The gadget can only get a score while this computer is on and `src/api.py` is running. Polling every 15 to 30 minutes is plenty: the score only changes when you import statements or change the target.
 - It doesn't run in demo mode.
-- After you update the app, restart `src/api.py` so it runs the new code. If it starts at logon from Task Scheduler, restart that task, or sign out and back in.
+- After you update the app, restart `src/api.py` (or `src/publish_score.py --watch`) so it runs the new code. If it starts at logon from Task Scheduler, restart that task, or sign out and back in.
 
 ---
 
@@ -246,7 +268,8 @@ On PythonAnywhere's free plan (512 MB of disk), install with `pip install --no-c
 Copy `.env.example` to `.env`. The main settings:
 - `MONEYTRACKER_MODE`: `prod` (the default) uses your own data. `demo` runs on made-up data, the way the live demo does (see [Hosting the demo](#hosting-the-demo)).
 - `MONEYTRACKER_DATA_DIR`: the folder for your data. Defaults to `src/data/personal/`.
-- `MONEYTRACKER_API_KEY`, `MONEYTRACKER_API_HOST`, `MONEYTRACKER_API_PORT`: for the [spending score API](#spending-score-api).
+- `MONEYTRACKER_MQTT_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_TOPIC`: where the [spending score](#spending-score) is sent for a gadget.
+- `MONEYTRACKER_API_KEY`, `MONEYTRACKER_API_HOST`, `MONEYTRACKER_API_PORT`: for the [spending score API](#spending-score).
 
 ### 5. Run the app
 From the repository root:
