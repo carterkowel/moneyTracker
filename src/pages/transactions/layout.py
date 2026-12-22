@@ -6,7 +6,7 @@ from core import repo, tags
 from .components import (
     REVIEW_PAGE, TAG_VIEW, details_dialog, split_dialog, tag_dialog, transactions_grid, view_options,
 )
-from .callbacks import review_section, view_rows
+from .callbacks import merchant_link, review_section, view_rows
 from . import callbacks  # noqa: F401 (registers this page's callbacks)
 
 dash.register_page(__name__, path="/transactions", title="Transactions", order=1)
@@ -67,6 +67,7 @@ def layout(view=None, q=None, tag=None, **kwargs):
             dbc.Button("Split", id="split-open", color="secondary", outline=True, disabled=not editable),
             dbc.Button("Edit details", id="details-open", color="secondary", outline=True, disabled=not editable),
         ], className="mt-filter-row mt-toolbar"),
+        html.Div(merchant_link(search, df), id="tx-merchant-link", className="mt-merchant-link"),
 
         transactions_grid(view_rows(df, view), repo.category_names(), editable, search),
         html.P("Click a category or a note to change it. Tick transactions to set a category for all of them, "

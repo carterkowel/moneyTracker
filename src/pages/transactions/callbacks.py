@@ -12,7 +12,8 @@ import datetime as dt
 from dash import ALL, Input, Output, Patch, State, callback, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
-from core import categorize, repo, splits, tags
+from components.links import merchant_href
+from core import categorize, merchant, merchant_stats, repo, splits, tags
 from core.fmt import money
 from .components import REVIEW_PAGE, grid_rows, in_view, review_panel, similar_ids, tags_on, view_options
 
@@ -219,11 +220,27 @@ def change_view(view):
     return view_rows(repo.load_transactions(), view)
 
 
-@callback(Output("tx-grid", "dashGridOptions"), Input("tx-search", "value"), prevent_initial_call=True)
+def merchant_link(text, rows=None):
+    """A search for a merchant's name links to the merchant's page."""
+    text = (text or "").strip()
+    if len(text) < 2:
+        return None
+    name = merchant_stats.find(repo.load_transactions() if rows is None else rows, text)
+    if name is None:
+        return None
+    return dcc.Link(f"{merchant.display(name)} has a page of its own →", href=merchant_href(name))
+
+
+@callback(
+    Output("tx-grid", "dashGridOptions"),
+    Output("tx-merchant-link", "children"),
+    Input("tx-search", "value"),
+    prevent_initial_call=True,
+)
 def search(text):
     options = Patch()
     options["quickFilterText"] = text or ""
-    return options
+    return options, merchant_link(text)
 
 
 # ---------- One transaction's details ----------

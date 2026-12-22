@@ -12,6 +12,7 @@ import glob
 import os
 import sys
 import time
+from urllib.parse import urlencode
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))
@@ -25,7 +26,8 @@ from core.cards import catalog as card_catalog  # noqa: E402
 from core.demo import bank, generator, sandbox  # noqa: E402
 from support import BMO_CSV, DashClient, data_url, find_props, id_key, texts  # noqa: E402
 
-PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20"]
+PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20", "/review",
+         "/tools/cards/yours", "/tools/whatif", "/merchant"]
 SERVER = app_module.app.server
 TODAY = dt.date.today()
 
@@ -240,6 +242,34 @@ def check_pages(client):
 
     out = client.call(("backtest-run", "n_clicks"), {("backtest-run", "n_clicks"): 1})
     assert texts(out["backtest-result"]["children"])[0].startswith("Replayed 12 months")
+    check_new_pages(client)
+
+
+def check_new_pages(client):
+    """Month in review, the statement check, your cards in use, the what-if planner and a merchant's page."""
+    page = client.visit("/review")
+    assert any(w.endswith(" in review") for w in texts(page))
+    month = find_props(page, "review-note-month")["data"]
+    out = client.call(("review-note-save", "n_clicks"), {("review-note-save", "n_clicks"): 1,
+                                                         ("review-note", "value"): "Cook more",
+                                                         ("review-note-month", "data"): month})
+    assert out["review-note-status"]["children"] == "Saved.", "a note goes in the visitor's sandbox"
+
+    assert "Have you imported everything?" in texts(client.visit("/import"))
+
+    wallet = period_ids("wallet")
+    out = client.call((wallet["preset"], "value"), {
+        (id_key(wallet["preset"]), "value"): "last12", (id_key(wallet["year"]), "value"): None,
+        (id_key(wallet["dates"]), "start_date"): None, (id_key(wallet["dates"]), "end_date"): None})
+    assert "Which card to use" in texts(out["wallet-body"]["children"]), "the demo's cards are in the catalog"
+
+    assert find_props(client.visit("/tools/whatif"), "whatif-basis") is not None
+
+    with as_visitor(client):
+        name = repo.load_transactions()["Merchant"].value_counts().index[0]
+    page = client.visit("/merchant", "?" + urlencode({"name": name}))
+    assert find_props(page, "merchant-category") is not None
+    assert find_props(page, "merchant-merge") is None, "merging names isn't offered in the demo"
 
 
 def check_cleanup(visitors):

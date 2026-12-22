@@ -2,6 +2,7 @@ import dash
 from dash import dcc, html
 
 from components.demo_banner import demo_tips
+from components.page_tabs import OVERVIEW, page_tabs
 from components.period_filter import period_filter, recent_preset
 from core import repo
 from core.overview import stack_order
@@ -26,6 +27,7 @@ def layout(**kwargs):
     cards = stack_order("Card", df["Card"].dropna().unique(), repo.categories())
 
     return html.Div([
+        page_tabs(OVERVIEW, "/", "Overview"),
         html.Div([
             html.H1("Overview", className="mb-0"),
             html.P(id="ov-subtitle", className="text-secondary mb-0"),

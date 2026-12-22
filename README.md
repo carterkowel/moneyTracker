@@ -33,9 +33,16 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **Budgets:** each category with a monthly budget, the latest complete month against it ("$93 over", "$14 left"), and the month so far against its pace: a tick marks the share of the budget those days get if spending is even across the month. Budgets are set with each category in Settings.
 - **Monthly spending:** a column for each month, stacked by category (needs at the bottom, wants on top), by need or want, or by card, with your typical month as a dashed line. Hover a month for its breakdown, or click it to list its transactions.
 - **By category:** each category's average month, its latest month, and the change between them. Only wants are colored as better or worse than usual; spending more on groceries or transit isn't a bad sign. Click a name to list its transactions.
-- **Top merchants** for the period, by how much you spent.
+- **Top merchants** for the period, by how much you spent. Click one to list its transactions, with a link to its [page](#merchant-pages).
 - A month with no spending counts as $0 in every average. Averages leave out months that aren't complete: the current month, and the month your data stops in, unless it stops in that month's last week (a statement you haven't imported yet would otherwise look like a cheap month). Those months are drawn faded.
 - Each category keeps its color in every chart, and cards are shown by name.
+
+### Overview / Month in review
+- A page for each complete month, in a tab next to the dashboard. **‹** and **›** step through the months.
+- **The tiles:** that month's eating-out score, everyday spending against your typical month (travel and trips set aside, with what was set aside), and how many months in a row you stayed under your eating-out target.
+- **Compared with your typical month:** the categories in your habit pairs first (eating out, groceries, rides, transit), then your biggest others, with the rest as *Everything else*. The typical month is the middle of the 12 months up to the one reviewed. Only wants are colored as better or worse.
+- **Worth a look:** a subscription whose price went up, places you hadn't been to before (travel doesn't count), the biggest purchase, and refunds, each with the purchase it paid back when one fits (the same place and amount, within 120 days).
+- **A note for next month:** write one, and next month's review shows it back to you.
 
 ---
 
@@ -46,7 +53,8 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - Skips transactions you've already imported (the same date, amount and card), so overlapping statements are safe to import, even when the bank prints a purchase differently from one download to the next.
 - A preview shows the category suggested for each new transaction and why, with the ones to check first. See [How categorizing works](#how-categorizing-works).
 - **Undo this import** removes everything the import added.
-- Shows how recently each card's data was updated.
+- **Have you imported everything?** A mark for each card's month over the past year: all in, some days missing, nothing, or not over yet. Below it is what's missing: a month with nothing on a card, or a few weeks with nothing on a card you use most weeks. The days a statement covers count, even with no purchases on them.
+- **Didn't use it** stops a gap from showing, and **Stopped using it** puts a card away. For BMO, it says the date to download a CSV by, since BMO's CSV reaches back about 3 months; after that, use the PDF.
 
 ---
 
@@ -59,6 +67,15 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - Every change is saved right away, with an **Undo**. Each category you set teaches the categorizer.
 - **Export CSV** downloads all your transactions, with their tags and, for a split one, its parts.
 - The Overview's lists link here with the search box filled in, so you can change what you found.
+- A search for a merchant's name links to the [merchant's page](#merchant-pages).
+
+---
+
+### Merchant pages
+- Open one from the Overview's top merchants, a month in review, Recurring charges, or a search on the Transactions page.
+- The past 12 complete months: what you spent there and its share of the category, the average purchase against the year before, your busiest days of the week, and the latest month against your typical one, with a chart of each month and the latest purchases.
+- **How it's labeled:** its category and what set it (you, a rule or the categorizer), how your statements print its name, the names merged into it, and which of your cards earns the most there.
+- **Change category** sets every transaction from it and adds a rule, so future imports get it too. **Merge** makes another name read as this one (not in the demo).
 
 ---
 
@@ -67,7 +84,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - For each: how often, the latest price, what it costs a year, and when it was last charged and is next due. Bills whose amount moves a little, such as a phone bill, show the middle of the latest charges.
 - **Price went up** flags a rise in the last 12 months, with the old price and the date it changed.
 - **Stopped** lists the ones with no charge since the last one was due, from the past year.
-- Each name links to its transactions. If one merchant shows up under two names, merge them in Settings.
+- Each name links to its [merchant's page](#merchant-pages). If one merchant shows up under two names, merge them there or in Settings.
 
 ---
 
@@ -80,6 +97,21 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - A side-by-side table shows where each card earns, with how close you come to each cap, and the spending at which a fee card pays for itself.
 - Add a card of your own; it's kept in your browser.
 - The cards and their rates are in `src/config/card_catalog.json`, each with the page the rates came from and the date they were checked. Rates change, so check the issuer's site before applying. The kinds of spending, and which merchants and categories go in each, are in `src/config/reward_categories.json`.
+
+### Tools / Card comparison / Your cards in use
+- A tab next to the comparison: which of the cards you hold to use for each kind of spending, and where to switch once a cap is used up ("Groceries, up to $500 a month: BMO CashBack, 3% back. Past $500, switch to Scotia Scene+").
+- **Missed:** what paying with another card cost you in the period, by kind of spending and card. Caps are counted the way the bank counts them: a monthly cap fills up through the month and starts again on the 1st, a yearly one through the calendar year.
+- Under each row are its purchases, latest first: the date, the place (linked to its page) and what it missed, so you can see where to reach for the other card.
+- The guide's way gives each capped rate the purchases that gain the most from it. A purchase that went past a cap partway on the right card isn't a miss, since a payment can't be split between cards.
+- Notes on the caps the guide relies on, and when you went past them. Refunds, and cards that aren't in the catalog, aren't counted.
+
+---
+
+### Tools / What-if planner
+- Small changes to a typical month, priced from your own past year: eat out fewer times, take transit instead of some rides (each saves the ride less a fare), or cancel subscriptions.
+- Shows what you'd keep in a year and a month, what it does to your eating-out score and to rides' share of getting around, and how many months of these savings a goal would take.
+- The typical figures are the middle of your complete months, with trips left out. Subscriptions are the recurring charges still coming in categories that are wants, so a phone bill or a transit pass isn't offered. The categories and the transit fare are in `src/config/habits.json`.
+- Nothing here changes your data. The goal you type is kept in your browser.
 
 ---
 

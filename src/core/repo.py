@@ -165,6 +165,12 @@ def last_import():
     return dict(row) if row else None
 
 
+def imports():
+    """Every import, oldest first: card, period_start and period_end (YYYY-MM-DD, or None), created_at."""
+    with db.connect() as conn:
+        return pd.read_sql_query("SELECT card, period_start, period_end, created_at FROM imports ORDER BY id", conn)
+
+
 def labeled_history():
     """
     Every categorized transaction, oldest first, for the categorizer to learn from.
@@ -213,6 +219,13 @@ def spending_score():
     from core import score
     with db.connect() as conn:
         return score.compute(conn)
+
+
+def month_score(month):
+    """The spending score for one month (core.score.for_month). month: its first day, a date."""
+    from core import score
+    with db.connect() as conn:
+        return score.for_month(conn, month)
 
 
 def labels_key():

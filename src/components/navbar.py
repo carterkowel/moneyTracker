@@ -27,6 +27,7 @@ navbar = dbc.Navbar(
                                 dbc.DropdownMenuItem("Card comparison", href="/tools/cards"),
                                 dbc.DropdownMenuItem("Budget (50/30/20)", href="/tools/50_30_20"),
                                 dbc.DropdownMenuItem("Recurring charges", href="/tools/recurring"),
+                                dbc.DropdownMenuItem("What-if planner", href="/tools/whatif"),
                             ],
                         ),
                         _link("Settings", "/settings"),
