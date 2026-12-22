@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from config import settings
-from core import categorize, repo
+from core import categorize, fmt, repo
 from core.parsers import CARD_NAMES, ParsedStatement, StatementError, demobank_csv, parse_statement, scotia_csv
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # per file; real statements are well under 1 MB
@@ -336,7 +336,7 @@ def describe_import(result):
     if not result["added"]:
         return f"No new transactions found. Skipped {result['duplicates']} already in your data."
     refunds = f", ${result['refunds']:,.2f} in refunds" if result["refunds"] else ""
-    lines = [f"Added {result['added']} new transactions: ${result['purchases']:,.2f} in purchases{refunds}."]
+    lines = [f"Added {fmt.plural(result['added'], 'new transaction')}: ${result['purchases']:,.2f} in purchases{refunds}."]
     if result["duplicates"]:
         lines.append(f"Skipped {result['duplicates']} already in your data.")
     return "\n".join(lines)

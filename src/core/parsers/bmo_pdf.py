@@ -23,6 +23,18 @@ HEADERS = (
 # e.g. "Nov. 3, 2025 - Dec. 2, 2025"
 PERIOD = re.compile(r"([A-Za-z]+)\.?\s+(\d{1,2}),\s+(\d{4})\s*-\s*([A-Za-z]+)\.?\s+(\d{1,2}),\s+(\d{4})")
 
+MONTH = (r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?"
+         r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+
+# A month and day at the start of a line, e.g. "Nov. 3", and whatever follows it on the line
+DATE_AT_START = re.compile(MONTH + r"\.?\s+(\d{1,2})(?!\S)\s*(.*)", re.IGNORECASE)
+
+# A line holding only a transaction's amount, e.g. "19.99", "1,234.56" or "450.00 CR"
+AMOUNT_LINE = re.compile(r"\$?\s*-?\d{1,3}(?:,\d{3})*\.\d{2}(?:\s*CR)?")
+
+# A dollar amount at the end of a line, e.g. "$1,234.56" or "+$58.17"
+AMOUNT_AT_END = re.compile(r"([-+])?\$?\s*(\d{1,3}(?:,\d{3})*\.\d{2})\s*$")
+
 
 def detect(raw, filename=""):
     return is_pdf(raw) and any(header.search(pdf_text(raw)) for header in HEADERS)
@@ -34,10 +46,10 @@ def parse(raw, filename=""):
     if "Grocery Bonus" in text:
         # old format of statement
         info = extract_old_statement_info(lines)
-        df = extract_old_statement_transactions(text, info["statement_period"])
+        df = extract_old_statement_transactions(text, info["period"])
     else:
         info = extract_statement_info(lines)
-        df = extract_statement_transactions(text, info["statement_period"])
+        df = extract_statement_transactions(text, info["period"])
 
     subtotal_sanity_check(df, info["subtotal"])
 
@@ -45,6 +57,38 @@ def parse(raw, filename=""):
 
 
 # Helper Functions:
+def transaction_date(month, day, period):
+    """
+    The full date of a transaction the statement prints as a month and day.
+
+    The year is the one that puts the date nearest the statement period: a
+    purchase can be made a few days before the period starts and posted inside
+    it (Oct. 31 on a Nov. 3 - Dec. 2 statement), and a period can run from
+    December into January.
+
+    Args:
+        month (str): 3-letter month, e.g. 'Oct'.
+        day (int): Day of the month.
+        period (tuple): The statement's first and last day (pd.Timestamp).
+
+    Raises:
+        ValueError: If the month and day don't make a date.
+    """
+    start, end = period
+    best = None
+    for year in sorted({start.year - 1, start.year, end.year}):
+        try:
+            date = pd.Timestamp(datetime.strptime(f"{year} {month} {day}", "%Y %b %d"))
+        except ValueError:
+            continue  # e.g. Feb. 29 in a year without one
+        gap = 0 if start <= date <= end else min(abs((date - start).days), abs((date - end).days))
+        if best is None or gap < best[0]:
+            best = (gap, date)
+    if best is None:
+        raise ValueError(f"'{month} {day}' isn't a date")
+    return best[1]
+
+
 def parse_period(text):
     """
     Read a statement period such as 'Nov. 3, 2025 - Dec. 2, 2025'.
@@ -85,8 +129,8 @@ def extract_statement_info(lines):
         stripped_line = line.strip()
 
         # Subtotal
-        if subtotal is None and stripped_line.startswith("Subtotal for") and i + 1 < len(lines):
-            subtotal = float(lines[i + 1].strip().replace(",", "").replace("$", ""))
+        if subtotal is None and stripped_line.startswith("Subtotal for"):
+            subtotal = subtotal_from(lines, i)
 
         # Statement Period (format: Month. Day, Year - Month. Day, Year)
         elif period is None and stripped_line == "Statement period" and i + 1 < len(lines):
@@ -125,8 +169,8 @@ def extract_old_statement_info(lines):
         stripped_line = line.strip()
 
         # Subtotal
-        if subtotal is None and stripped_line.startswith("Purchases and other charges") and i + 1 < len(lines):
-            subtotal = float(lines[i + 1].strip().replace(",", "").replace("+", "").replace("$", ""))
+        if subtotal is None and stripped_line.startswith("Purchases and other charges"):
+            subtotal = subtotal_from(lines, i)
 
         # Statement Period (format: Month. Day, Year - Month. Day, Year)
         elif period is None and stripped_line == "PERIOD COVERED BY THIS STATEMENT" and i + 1 < len(lines):
@@ -141,6 +185,23 @@ def extract_old_statement_info(lines):
     }
 
 
+def amount_at_end(text):
+    """The dollar amount a line ends with, such as '$1,234.56' or '+$58.17', or None if it doesn't end with one."""
+    match = AMOUNT_AT_END.search(text)
+    if not match:
+        return None
+    amount = float(match.group(2).replace(",", ""))
+    return -amount if match.group(1) == "-" else amount
+
+
+def subtotal_from(lines, i):
+    """The amount printed beside the subtotal heading at lines[i], or on the line after it."""
+    amount = amount_at_end(lines[i])
+    if amount is None and i + 1 < len(lines):
+        amount = amount_at_end(lines[i + 1].strip())
+    return amount
+
+
 def require_fields(**fields):
     """Raise a StatementError naming any field that wasn't found in the statement."""
     missing = [name.replace("_", " ") for name, value in fields.items() if value is None]
@@ -148,7 +209,7 @@ def require_fields(**fields):
         raise StatementError(f"Couldn't find the {' and '.join(missing)} in this statement.")
 
 
-def extract_statement_transactions(statement_text, statement_period):
+def extract_statement_transactions(statement_text, period):
     """
     Extracts and parses all credit card transactions from the full statement text.
 
@@ -159,8 +220,7 @@ def extract_statement_transactions(statement_text, statement_period):
 
     Args:
         statement_text (str): Full text content extracted from the credit card statement PDF.
-        statement_period (dict): Mapping of 3-letter month names to corresponding years
-                                 (e.g., {'Dec': 2023, 'Jan': 2024}).
+        period (tuple): The statement's first and last day, which give each transaction its year.
 
     Returns:
         pd.DataFrame: DataFrame of parsed transactions with fields: Date, Amount, Description.
@@ -206,17 +266,21 @@ def extract_statement_transactions(statement_text, statement_period):
         )
 
         transaction_sections = []
-        start_positions = [m.end() for m in start_pattern.finditer(statement_text)]
+        starts = list(start_pattern.finditer(statement_text))
 
-        if not start_positions:
+        if not starts:
             raise ValueError("No transaction headers found — unable to locate start of transaction section.")
 
-        for start_pos in start_positions:
-            after_start = statement_text[start_pos:]
+        for k, start in enumerate(starts):
+            is_last = k + 1 == len(starts)
+            # A section ends at its end marker, or else where the next page's headings start
+            after_start = statement_text[start.end():len(statement_text) if is_last else starts[k + 1].start()]
             end_match = end_pattern.search(after_start)
 
             if end_match:
                 section = after_start[:end_match.start()].strip()
+            elif not is_last:
+                section = after_start.strip()
             else:
                 raise ValueError("Unable to extract transaction section: end pattern not found after start.")
 
@@ -226,18 +290,24 @@ def extract_statement_transactions(statement_text, statement_period):
 
         return combined_text
 
-    def parse_transactions(transactions_text, statement_period):
+    def parse_transactions(transactions_text, period):
         """
         Parses individual transactions from extracted text blocks into structured data.
 
         Each transaction consists of:
-        - A date line (month + day)
+        - The date it was made (month + day), then the date it was posted, on
+          the same line or the next. Any text after them starts the description.
         - One or more description lines
         - A line containing the amount (may end in 'CR' for credits)
 
+        Lines between one transaction's amount and the next one's date, such as
+        a note under a purchase in another currency or a page's footer, are
+        skipped. If one of them did belong to a transaction, the total won't
+        match the statement's subtotal and the statement is refused.
+
         Args:
             transactions_text (str): Combined text block of all transactions.
-            statement_period (dict): Dictionary of {month_abbr: year} used to complete the full transaction date.
+            period (tuple): The statement's first and last day, used to complete each transaction's date.
 
         Returns:
             pd.DataFrame: DataFrame containing all parsed transaction records.
@@ -245,98 +315,67 @@ def extract_statement_transactions(statement_text, statement_period):
         Raises:
             ValueError: If any part of a transaction (date, amount, format) is invalid or missing.
         """
-
-        def is_amount_line(line):
-            """Returns True if the line is a properly formatted amount line (e.g., 19.99 or 450.00 CR)."""
-            return re.match(r"^\$?\s*-?\d{1,3}(?:,\d{3})*\.\d{2}(?:\s*CR)?$", line.strip())
-
-        lines = transactions_text.splitlines()
+        lines = [line.strip() for line in transactions_text.splitlines() if line.strip()]
         transactions = []
         i = 0
 
-        while i < len(lines) - 1:
-            date_line = lines[i].strip()
-            parts = date_line.split()
+        while i < len(lines):
+            made = DATE_AT_START.fullmatch(lines[i])
+            if not made:
+                i += 1  # not the start of a transaction
+                continue
 
-            # Handle split dates across two lines (e.g., 'Jul. 1' then 'Jul. 3')
-            if len(parts) == 2 and i + 1 < len(lines):
-                next_line = lines[i + 1].strip()
-                date_line = f"{date_line} {next_line}"
-                parts = date_line.split()
-                i += 1  # Skip the extra date line we just consumed
+            month, day, rest = made.groups()
+            try:
+                trans_date = transaction_date(month[:3].capitalize(), int(day), period)
+            except ValueError:
+                raise ValueError(f"Invalid date format: '{lines[i]}'")
+            i += 1
 
-            if len(parts) >= 2:
-                trans_month_raw = parts[0]
-                trans_day = parts[1]
-                trans_month = trans_month_raw.replace(".", "")[:3].capitalize()
-
-                try:
-                    trans_day = int(trans_day)
-                except ValueError:
-                    raise ValueError(f"Invalid transaction day: '{trans_day}' in line '{date_line}'")
-
-                year = statement_period.get(trans_month)
-                if not year:
-                    raise ValueError(f"Unknown month '{trans_month}' in line: '{date_line}'")
-
-                try:
-                    date_obj = datetime.strptime(f"{year} {trans_month} {trans_day}", "%Y %b %d")
-                    trans_date = date_obj.strftime("%Y%m%d")
-                except ValueError:
-                    raise ValueError(f"Invalid date format: '{date_line}'")
-
-                desc_lines = []
-                j = i + 1
-                while j < len(lines):
-                    candidate = lines[j].strip()
-                    if is_amount_line(candidate):
-                        amount_line = candidate
-                        break
-                    desc_lines.append(candidate)
-                    j += 1
-                else:
-                    raise ValueError(f"Missing amount for transaction starting at line {i}: '{date_line}'")
-
-                description = ' '.join(desc_lines)
-                is_credit = amount_line.endswith("CR")
-                amount_str = amount_line.replace("CR", "").replace(",", "").replace("$", "").strip()
-
-                try:
-                    amount = float(amount_str)
-                    if is_credit:
-                        amount = -amount
-                except ValueError:
-                    raise ValueError(f"Invalid amount format: '{amount_line}'")
-
-                transactions.append({
-                    "Date": trans_date,
-                    "Amount": round(amount, 2),
-                    "Description": description,
-                })
-
-                i = j + 1
-            else:
+            # The posting date: on the same line, or on its own line next
+            posted = DATE_AT_START.fullmatch(rest)
+            if posted:
+                rest = posted.group(3)
+            elif not rest and i < len(lines) and DATE_AT_START.fullmatch(lines[i]):
+                rest = DATE_AT_START.fullmatch(lines[i]).group(3)
                 i += 1
 
+            desc_lines = [rest] if rest else []
+            while i < len(lines) and not AMOUNT_LINE.fullmatch(lines[i]):
+                desc_lines.append(lines[i])
+                i += 1
+            if i == len(lines):
+                raise ValueError(f"Missing amount for the transaction dated '{month} {day}'")
+
+            amount_line = lines[i]
+            i += 1
+            is_credit = amount_line.endswith("CR")
+            amount = float(amount_line.replace("CR", "").replace(",", "").replace("$", "").replace(" ", ""))
+
+            transactions.append({
+                "Date": trans_date,
+                "Amount": round(-amount if is_credit else amount, 2),
+                "Description": " ".join(desc_lines),
+            })
+
         df = pd.DataFrame(transactions, columns=["Date", "Amount", "Description"])
-        df["Date"] = pd.to_datetime(df["Date"], format='%Y%m%d')
+        df["Date"] = pd.to_datetime(df["Date"])
         return df
 
     try:
         transactions_text = extract_transaction_sections(statement_text)
-        return parse_transactions(transactions_text, statement_period)
+        return parse_transactions(transactions_text, period)
     except ValueError as e:
         raise StatementError(f"Couldn't read the transactions in this BMO statement: {e}") from e
 
 
-def extract_old_statement_transactions(statement_text, statement_period):
+def extract_old_statement_transactions(statement_text, period):
     """
     Extracts and parses all credit card transactions from the full statement text.
 
     Args:
         statement_text (str): Full text content extracted from the credit card statement PDF.
-        statement_period (dict): Mapping of 3-letter month names to corresponding years
-                                 (e.g., {'Dec': 2023, 'Jan': 2024}).
+        period (tuple): The statement's first and last day, which give each transaction its year.
 
     Returns:
         pd.DataFrame: DataFrame of parsed transactions with fields: Date, Amount, Description.
@@ -385,20 +424,21 @@ def extract_old_statement_transactions(statement_text, statement_period):
 
         return "\n".join(transaction_sections)
 
-    def parse_transactions(transactions_text, statement_period):
+    def parse_transactions(transactions_text, period):
         """
         Parses transactions from text into a DataFrame.
 
         Args:
             transactions_text (str): Full raw text of all transactions.
-            statement_period (dict): e.g. {'Apr': 2024, 'May': 2024}
+            period (tuple): The statement's first and last day.
 
         Returns:
             pd.DataFrame: Parsed transactions
         """
 
         def is_date_line(line):
-            return bool(re.match(r"^[A-Z][a-z]{2}\.?\s+\d{1,2}$", line.strip()))
+            made = DATE_AT_START.fullmatch(line.strip())
+            return bool(made) and not made.group(3)
 
         def is_amount_line(line):
             return bool(re.match(r"^\$?\d[\d,]*\.\d{2}( CR)?$", line.strip()) or re.match(r"^\d+\.\d{2}( CR)?$", line.strip()))
@@ -415,11 +455,8 @@ def extract_old_statement_transactions(statement_text, statement_period):
 
             # Parse transaction date
             try:
-                month_abbr, day = lines[i].replace(".", "").split()
-                year = statement_period.get(month_abbr)
-                if not year:
-                    raise ValueError(f"Month '{month_abbr}' not found in statement_period.")
-                trans_date = datetime.strptime(f"{year} {month_abbr} {day}", "%Y %b %d").strftime("%Y%m%d")
+                month, day, _ = DATE_AT_START.fullmatch(lines[i]).groups()
+                trans_date = transaction_date(month[:3].capitalize(), int(day), period).strftime("%Y%m%d")
             except Exception as e:
                 raise ValueError(f"Invalid transaction date at line {i}: {lines[i]} — {e}")
 
@@ -465,7 +502,7 @@ def extract_old_statement_transactions(statement_text, statement_period):
     # Main extraction flow
     try:
         transactions_text = extract_transaction_sections(statement_text)
-        df = parse_transactions(transactions_text, statement_period)
+        df = parse_transactions(transactions_text, period)
     except ValueError as e:
         raise StatementError(f"Couldn't read the transactions in this BMO statement: {e}") from e
 
