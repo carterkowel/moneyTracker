@@ -30,9 +30,14 @@ class _Counter:
 
     def __init__(self, card, catalog):
         self.card = card
-        groups, _ = plan(card, catalog)
+        groups, _, refused = plan(card, catalog)
         self.tier_of = {j: i for i, idx in enumerate(groups) for j in idx}
+        self.refused = set(refused)
         self.used = {}
+
+    def accepts(self, j):
+        """Whether the stores of kind j take the card."""
+        return j not in self.refused
 
     def rate(self, j):
         """Percent back on kind j before any cap."""
@@ -155,6 +160,11 @@ def rate_for(card, key, catalog, past_cap=False):
     return counter.free_rate(j) if past_cap else counter.rate(j)
 
 
+def taken(card, key, catalog):
+    """Whether the stores of a kind of spending take the card: Costco takes only Mastercard."""
+    return catalog.by_key[key].takes_card(card)
+
+
 def _by_catalog(catalog, ids):
     return [card for card in catalog.cards if card.id in ids and not card.custom]
 
@@ -174,8 +184,10 @@ def guide(held, catalog, totals):
     counters = {card.id: _Counter(card, catalog) for card in held}
     keys = catalog.keys
 
-    # The card for everything else: the best rate on the kinds that no card names
-    other = [j for j in range(len(keys)) if not any(j in c.tier_of for c in counters.values())]
+    # The card for everything else: the best rate on the kinds that no card names. Stores that don't take
+    # all your cards are left out, so a card isn't picked for spending another card can't go to
+    other = [j for j in range(len(keys)) if not any(j in c.tier_of for c in counters.values())
+             and all(c.accepts(j) for c in counters.values())]
     weights = totals.sum(axis=1)
 
     def base_value(card):
@@ -187,8 +199,10 @@ def guide(held, catalog, totals):
     for j, key in enumerate(keys):
         if weights[j] <= 0:
             continue
-        ranked = sorted(held, key=lambda card: (-counters[card.id].rate(j), card.id != primary.id,
-                                                held.index(card)))
+        # Only cards the stores take; if they take none of yours, you paid somehow, so all of them
+        taken_here = [card for card in held if counters[card.id].accepts(j)] or held
+        ranked = sorted(taken_here, key=lambda card: (-counters[card.id].rate(j), card.id != primary.id,
+                                                      held.index(card)))
         card = ranked[0]
         c = counters[card.id]
         tier = c.tier(j)
@@ -227,8 +241,10 @@ def _ideal(buys, held, catalog, primary):
     order = {card.id: i for i, card in enumerate(held)}
     free_rate, free_card = [], []
     for _, _, used, j in buys:
+        # Only cards the store takes; the card you used was taken, whatever the list of stores says
+        taken_here = [c for c in held if counters[c.id].accepts(j) or c.id == used]
         rate, _, _, _, card_id = max((counters[c.id].free_rate(j), c.id == used, c.id == primary.id, -order[c.id], c.id)
-                                     for c in held)
+                                     for c in taken_here)
         free_rate.append(rate)
         free_card.append(card_id)
     earned = [amount * rate / 100 for (_, amount, _, _), rate in zip(buys, free_rate)]
@@ -238,10 +254,11 @@ def _ideal(buys, held, catalog, primary):
     segments = [(tier.rate, -order[card.id], card, i, tier) for card in held for i, tier in enumerate(card.tiers)
                 if tier.cap is not None]
     for rate, _, card, i, tier in sorted(segments, key=lambda s: (-s[0], -s[1])):
-        kinds = {j for j, t in counters[card.id].tier_of.items() if t == i}
+        counter = counters[card.id]
+        kinds = {j for j, t in counter.tier_of.items() if t == i}
         periods = {}
-        for p, (date, _, _, j) in enumerate(buys):
-            if j in kinds:
+        for p, (date, _, used, j) in enumerate(buys):
+            if j in kinds and (counter.accepts(j) or used == card.id):
                 periods.setdefault(_period(date, tier), []).append(p)
         for ps in periods.values():
             room = tier.cap

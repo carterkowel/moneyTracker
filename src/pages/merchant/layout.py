@@ -34,14 +34,21 @@ def _not_same(name):
 
 
 def best_card(name, category, cards):
-    """'Scotia Scene+, 1%': the card you hold that earns the most at this merchant, or None."""
+    """
+    'Scotia Scene+, 1%': the card you hold that earns the most at this
+    merchant, or None. Only cards the store takes: at Costco, a Mastercard.
+    """
     catalog = card_catalog.load()
     held = [card for card in catalog.cards if card.id in set(cards) and not card.custom]
     if not held:
         return None
     kind = reward_category(name, category, catalog.categories)
-    card = max(held, key=lambda c: (wallet.rate_for(c, kind, catalog), c.base, -held.index(c)))
-    return f"{card.short}, {rate(wallet.rate_for(card, kind, catalog))}."
+    taken = [c for c in held if wallet.taken(c, kind, catalog)]
+    card = max(taken or held, key=lambda c: (wallet.rate_for(c, kind, catalog), c.base, -held.index(c)))
+    text = f"{card.short}, {rate(wallet.rate_for(card, kind, catalog))}."
+    if len(taken) < len(held):
+        text += f" {catalog.by_key[kind].note}."
+    return text
 
 
 def layout(name=None, **kwargs):

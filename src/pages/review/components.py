@@ -123,10 +123,8 @@ def streak_tile(s, month):
         **{"aria-label": "Under the target in " + (_names(f"{m:%b}" for m, hit in hits if hit)
                                                     if any(h for _, h in hits) else "none of these months")})
     count = sum(hit for _, hit in hits)
-    streak = s["streak"]
-    value = f"{fmt.plural(streak, 'month')} in a row" if streak else f"Over in {fmt.month_name(month).split()[0]}"
-    return _tile("Under your eating-out target", value, boxes,
-                 _note(f"{count} of the last {fmt.plural(len(hits), 'month')} (filled squares)"))
+    return _tile("Under your eating-out target", f"{count} of {fmt.plural(len(hits), 'month')}", boxes,
+                 _note(f"Filled squares are the months at or under it, up to {fmt.month_name(month).split()[0]}"))
 
 
 # ---------- Compared with your typical month ----------

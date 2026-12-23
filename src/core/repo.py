@@ -215,10 +215,19 @@ def labels_version():
 
 
 def spending_score():
-    """The spending score (core.score) on your data as it is now."""
+    """
+    The spending score (core.score.compute) on your data as it is now, for
+    the Settings page, plus hits: (first day, at or under the target) for up
+    to 12 months ending with the one scored (core.score.for_month). The
+    gadget's score comes from core.score.for_api, not from here.
+    """
     from core import score
     with db.connect() as conn:
-        return score.compute(conn)
+        result = score.compute(conn)
+        hits = []
+        if result["score"] is not None:
+            hits = score.for_month(conn, dt.date.fromisoformat(result["period"] + "-01"))["hits"]
+    return {**result, "hits": hits}
 
 
 def month_score(month):

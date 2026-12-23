@@ -8,6 +8,11 @@ year: your spending per month times 12.
 Combinations put each kind of spending on one card: "BMO for groceries,
 Scene for everything else". The best one is found by trying every way of
 splitting the kinds between the cards.
+
+Some stores don't take every card (Costco takes only Mastercard; No Frills
+doesn't take Amex). Their spending earns nothing on a card they refuse, so a
+combination puts it on a card they take. What your cards actually earned
+ignores that: those purchases went through.
 """
 from __future__ import annotations
 
@@ -18,6 +23,7 @@ from itertools import combinations
 import numpy as np
 
 BREAK_EVEN_MAX = 10  # look for a break-even point up to this many times your spending
+MAX_SPLIT_KINDS = 13  # past this many kinds with spending, splits keep some small kinds together
 
 
 # ---------- One card ----------
@@ -26,20 +32,31 @@ BREAK_EVEN_MAX = 10  # look for a break-even point up to this many times your sp
 def plan(card, catalog):
     """
     Which of the card's rates each reward category earns: a list of category
-    indexes per tier, and the indexes that earn the base rate.
+    indexes per tier, the indexes that earn the base rate, and the indexes
+    whose stores don't take the card (refused). A kind the card doesn't name
+    earns what the kind it's within earns, and so on up.
     """
     claimed = {}
     for i, tier in enumerate(card.tiers):
         for key in tier.categories:
             claimed.setdefault(key, i)
     groups = [[] for _ in card.tiers]
-    base = []
+    base, refused = [], []
     for j, category in enumerate(catalog.categories):
-        i = claimed.get(category.key)
-        if i is None and category.within:
-            i = claimed.get(category.within)
+        i = next((claimed[key] for key in catalog.lineage(category.key) if key in claimed), None)
         (groups[i] if i is not None else base).append(j)
-    return groups, base
+        if not category.takes_card(card):
+            refused.append(j)
+    return groups, base, refused
+
+
+def _taken(card, catalog, honor):
+    """plan()'s groups and base, less the kinds whose stores don't take the card when honor is set."""
+    groups, base, refused = plan(card, catalog)
+    if not honor or not refused:
+        return groups, base
+    refused = set(refused)
+    return [[j for j in idx if j not in refused] for idx in groups], [j for j in base if j not in refused]
 
 
 def tier_rewards(tier, spend, scale, base_rate):
@@ -61,7 +78,7 @@ def tier_rewards(tier, spend, scale, base_rate):
     return (under * tier.rate + (yearly - under) * after) / 100
 
 
-def annual_rewards(card, spend, catalog):
+def annual_rewards(card, spend, catalog, honor=True):
     """
     Rewards per year, in dollars, from putting this spending on the card.
 
@@ -70,13 +87,16 @@ def annual_rewards(card, spend, catalog):
         spend (np.ndarray): Spending per reward category per month, shape
             (..., categories, months). Leading dimensions are kept, so many
             spending patterns can be worked out at once.
+        honor (bool): Spending at stores that don't take the card earns
+            nothing, since it would go on another card. Off for what a card
+            actually earned: those purchases went through.
     """
     spend = np.asarray(spend, dtype=float)
     months = spend.shape[-1]
     if months == 0:
         return np.zeros(spend.shape[:-2])
     scale = 12 / months
-    groups, base = plan(card, catalog)
+    groups, base = _taken(card, catalog, honor)
     total = spend[..., base, :].sum(axis=(-2, -1)) * scale * card.base / 100
     for tier, idx in zip(card.tiers, groups):
         if idx:
@@ -84,9 +104,35 @@ def annual_rewards(card, spend, catalog):
     return total
 
 
-def best_variant(card, spend, catalog):
+def picked_rewards(card, mask, spend, catalog):
+    """
+    annual_rewards() for many picks of kinds at once: the same as
+    annual_rewards(card, mask[:, :, None] * spend, catalog), without building
+    each pick's spending. With thousands of picks, that array and its slices
+    were most of the time.
+
+    Args:
+        mask (np.ndarray): (picks, kinds), 1 where the pick has the kind.
+        spend (np.ndarray): (kinds, months).
+
+    Returns:
+        np.ndarray: Rewards per year for each pick.
+    """
+    months = spend.shape[-1]
+    if months == 0:
+        return np.zeros(mask.shape[0])
+    scale = 12 / months
+    groups, base = _taken(card, catalog, honor=True)
+    total = mask[:, base] @ spend[base].sum(axis=1) * scale * card.base / 100
+    for tier, idx in zip(card.tiers, groups):
+        if idx:
+            total = total + tier_rewards(tier, mask[:, idx] @ spend[idx], scale, card.base)
+    return total
+
+
+def best_variant(card, spend, catalog, honor=True):
     """For a card where you pick categories, the best pick for this spending. Returns (variant, rewards)."""
-    scored = [(v, float(annual_rewards(v, spend, catalog))) for v in card.variants()]
+    scored = [(v, float(annual_rewards(v, spend, catalog, honor))) for v in card.variants()]
     return max(scored, key=lambda pair: pair[1])
 
 
@@ -98,6 +144,7 @@ class Line:
     rewards: float  # per year
     rate: float  # percent back before any cap
     tier: object = None  # the Tier, or None for the base rate
+    refused: bool = False  # the stores don't take the card, so it earns nothing here
 
 
 @dataclass
@@ -126,17 +173,18 @@ def detail(card, spend, catalog):
     """
     A card's rewards on all of this spending, per kind of spending, with how
     its caps are used. A capped rate shared by several kinds is split between
-    them by how much each spent.
+    them by how much each spent. Stores that don't take the card earn nothing.
     """
     card, _ = best_variant(card, spend, catalog)
     spend = np.asarray(spend, dtype=float)
     months = spend.shape[-1]
     scale = 12 / months if months else 0.0
     per_year = spend.sum(axis=1) * scale
-    groups, base = plan(card, catalog)
+    groups, base = _taken(card, catalog, honor=True)
     keys = catalog.keys
 
-    lines = {j: Line(keys[j], per_year[j], per_year[j] * card.base / 100, card.base) for j in base}
+    lines = {j: Line(keys[j], per_year[j], 0.0, 0.0, refused=True) for j in plan(card, catalog)[2]}
+    lines.update({j: Line(keys[j], per_year[j], per_year[j] * card.base / 100, card.base) for j in base})
     caps = []
     for tier, idx in zip(card.tiers, groups):
         if not idx:
@@ -203,33 +251,69 @@ def _cost(card, first_year):
     return card.fee_first_year - card.welcome_value if first_year else card.annual_fee
 
 
+def _blocks(active, spend, catalog, limit=MAX_SPLIT_KINDS):
+    """
+    The kinds a split can put on different cards, as lists of category
+    indexes: each kind you spend on by itself, unless there are more than
+    `limit` (the search grows threefold with each one). Then the smallest
+    kinds go along with a kind they're within (delivery with dining), and
+    if that isn't enough, with the next smallest kind. A kind whose stores
+    don't take every card always stays by itself, so a split can send it to
+    a card they take.
+    """
+    blocks = {j: [j] for j in active}
+    totals = np.asarray(spend, dtype=float).sum(axis=1)
+    index = {c.key: j for j, c in enumerate(catalog.categories)}
+
+    def size(j):
+        return float(totals[blocks[j]].sum())
+
+    while len(blocks) > limit:
+        movable = [j for j in blocks if not catalog.categories[j].takes]
+        into = {j: next((index[k] for k in catalog.lineage(catalog.keys[j])[1:] if index.get(k) in blocks), None)
+                for j in movable}
+        nested = [j for j in movable if into[j] is not None]
+        if nested:
+            j = min(nested, key=lambda j: (size(j), j))
+            blocks[into[j]] += blocks.pop(j)
+        elif len(movable) >= 2:
+            j, k = sorted(movable, key=lambda j: (size(j), j))[:2]
+            blocks[k] += blocks.pop(j)
+        else:
+            break
+    return [sorted(rows) for _, rows in sorted(blocks.items())]
+
+
 class Subsets:
     """
     Every way to pick some of the kinds you spend on, as a bitmask, and the
-    spending each pick puts on a card. Bit i is active[i].
+    spending each pick puts on a card. Bit b is blocks[b]: one kind, or a few
+    small ones together when you spend on many (see _blocks).
     """
 
-    def __init__(self, spend, catalog):
+    def __init__(self, spend, catalog, limit=MAX_SPLIT_KINDS):
         self.spend = np.asarray(spend, dtype=float)
         self.catalog = catalog
-        self.active = [i for i in range(self.spend.shape[0]) if self.spend[i].sum() > 0]
-        n = len(self.active)
+        active = [i for i in range(self.spend.shape[0]) if self.spend[i].sum() > 0]
+        self.blocks = _blocks(active, self.spend, catalog, limit)
+        n = len(self.blocks)
         self.count = 1 << n
         self.full = self.count - 1
         bits = (np.arange(self.count)[:, None] >> np.arange(n)) & 1
-        mask = np.zeros((self.count, self.spend.shape[0]))
-        mask[:, self.active] = bits
-        self.stacked = mask[:, :, None] * self.spend[None, :, :]
+        self.mask = np.zeros((self.count, self.spend.shape[0]))  # pick, kind: 1 where the pick has it
+        for b, rows in enumerate(self.blocks):
+            self.mask[:, rows] = bits[:, [b]]
         self.complement = self.full ^ np.arange(self.count)
         self._rewards = {}
 
     def keys(self, bitmask):
-        return [self.catalog.keys[self.active[b]] for b in range(len(self.active)) if bitmask >> b & 1]
+        rows = sorted(j for b, block in enumerate(self.blocks) if bitmask >> b & 1 for j in block)
+        return [self.catalog.keys[j] for j in rows]
 
     def rewards(self, card):
         """Rewards per year for each pick, using the card's best variant for each. Returns (rewards, variant index)."""
         if card.id not in self._rewards:
-            values = np.stack([annual_rewards(v, self.stacked, self.catalog) for v in card.variants()])
+            values = np.stack([picked_rewards(v, self.mask, self.spend, self.catalog) for v in card.variants()])
             self._rewards[card.id] = (values.max(axis=0), values.argmax(axis=0))
         return self._rewards[card.id]
 
@@ -270,7 +354,7 @@ def best_assignment(subsets, cards, first_year=False):
 
     # best[j][s]: the most cards 0..j can earn from the kinds in s
     best = [nets[0]]
-    whole, sub = _submask_pairs(len(subsets.active))
+    whole, sub = _submask_pairs(len(subsets.blocks))
     for net in nets[1:]:
         values = net[sub] + best[-1][whole ^ sub]
         step = np.full(subsets.count, -np.inf)
@@ -353,7 +437,7 @@ def current_setup(spending, catalog):
         if card is None:
             unknown += per_year
             continue
-        variant, earned = best_variant(card, spend, catalog)
+        variant, earned = best_variant(card, spend, catalog, honor=False)  # these purchases went through
         keys = [catalog.keys[i] for i in range(spend.shape[0]) if spend[i].sum() > 0]
         parts.append(Part(variant, keys))
         rewards += earned

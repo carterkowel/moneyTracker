@@ -183,15 +183,17 @@ def test_a_months_score_against_the_months_before(data_dir):
     half_year([300, 300, 300, 300, 300, 450])
     june = repo.month_score(dt.date(2026, 6, 1))
     assert (june["spent"], june["typical"], june["target"], june["target_source"]) == (450, 300, 300, "typical")
-    assert (june["score"], june["label"], june["streak"]) == (2, "Way over", 0)
+    assert (june["score"], june["label"]) == (2, "Way over")
     assert june["hits"] == [(dt.date(2026, m, 1), m < 6) for m in range(1, 7)]
 
     may = repo.month_score(dt.date(2026, 5, 1))
-    assert (may["score"], may["label"], may["streak"]) == (7, "On target", 5)
+    assert (may["score"], may["label"]) == (7, "On target")
+    assert may["hits"] == [(dt.date(2026, m, 1), True) for m in range(1, 6)]
 
     repo.set_setting(score.TARGET_SETTING, 500.0)
     june = repo.month_score(dt.date(2026, 6, 1))
-    assert (june["score"], june["target_source"], june["streak"]) == (8, "set", 6)
+    assert (june["score"], june["target_source"]) == (8, "set")
+    assert all(hit for _, hit in june["hits"]), "all six under $500"
 
 
 def test_no_score_without_data(data_dir):
@@ -229,7 +231,7 @@ def test_the_review_page(client):
     assert "Month in review" in words and "Dashboard" in words, "the Overview's tabs"
     assert any(w.startswith("Dec 1–31, 2025 · 1 card") for w in words)
     assert "/ 10 · Great month" in words, "$240 against a typical $300"
-    assert "12 months in a row" in words
+    assert "12 of 12 months" in words and "Filled squares are the months at or under it, up to December" in words
     assert "Plus $900 of travel, not counted here" in words
     assert "1 place you hadn't been to" in words, "the flight doesn't count"
     assert any("for a purchase on Nov 15" in w for w in words), "the refund found its purchase"

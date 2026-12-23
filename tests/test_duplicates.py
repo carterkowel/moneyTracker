@@ -3,7 +3,8 @@ import os
 
 import pytest
 
-from core import db, duplicates, repo
+from core import db, duplicates, repo, tags
+from support import id_key, texts
 
 
 def add(date, amount, name, card="scotia_scene", import_id=None, source="legacy", category="Transit"):
@@ -122,3 +123,55 @@ def test_remove_backs_up_first(data_dir):
     assert any("remove-duplicates" in name for name in os.listdir(data_dir / "backups"))
     with db.connect() as conn:
         assert db.get_meta(conn, "labels_version", 0) == before + 1, "the categorizer learns again"
+
+
+# ---------- Keep one ----------
+
+def one_purchase_two_names():
+    """JJ BEAN and PHO HOA, the same day, amount and card: left alone, since the names don't look alike."""
+    guessed = add("2025-04-12", 4.50, "JJ BEAN", category="Restaurants")
+    mine = add("2025-04-12", 4.50, "PHO HOA", source="manual", category="Recreation/entertainment")
+    with db.connect() as conn:
+        conn.execute("UPDATE transactions SET notes = 'Coffee with Sam' WHERE id = ?", (guessed,))
+    tags.add([guessed], "work")
+    return guessed, mine
+
+
+def test_keep_one_when_a_set_left_alone_is_one_purchase(data_dir):
+    guessed, mine = one_purchase_two_names()
+    other_day = add("2025-04-13", 4.50, "JJ BEAN", category="Restaurants")
+    with db.connect() as conn:
+        assert duplicates.one_purchase(conn, "2025-04-12", 4.5, "scotia_scene")["id"].tolist() == [mine, guessed], \
+            "the one you labeled is kept"
+
+    assert duplicates.keep_one("2025-04-12", 4.5, "scotia_scene") == 1
+    left = repo.load_transactions().set_index("id")
+    assert sorted(left.index) == sorted([mine, other_day])
+    row = left.loc[mine]
+    assert (row["Category"], row["Source"], row["Notes"]) == ("Recreation/entertainment", "manual", "Coffee with Sam")
+    assert tags.of([mine]) == {mine: ["work"]}, "the tag moved too"
+    assert any("keep-one" in name for name in os.listdir(data_dir / "backups"))
+    with db.connect() as conn:
+        assert duplicates.left_alone(conn) == []
+    assert duplicates.keep_one("2025-04-12", 4.5, "scotia_scene") == 0, "one left: nothing to do"
+
+
+def test_keep_one_from_settings(client, data_dir):
+    guessed, mine = one_purchase_two_names()
+    page = client.visit("/settings")
+    assert "Keep one" in texts(page) and "They're different" in texts(page)
+
+    button = {"type": "copies-same", "key": duplicates.set_key("2025-04-12", 4.5, "scotia_scene")}
+    out = client.call((button, "n_clicks"), {(id_key(button), "n_clicks"): 1})
+    assert out["copies-one-confirm"]["displayed"] is True
+    assert out["copies-one-confirm"]["message"].startswith(
+        "Keep PHO HOA (2025-04-12, $4.50, Scotia Scene) and delete JJ BEAN?")
+    assert repo.load_transactions()["id"].tolist() != [mine], "nothing deleted before you say so"
+
+    key = out["copies-one-key"]["data"]
+    out = client.call(("copies-one-confirm", "submit_n_clicks"),
+                      {("copies-one-confirm", "submit_n_clicks"): 1, ("copies-one-key", "data"): key})
+    assert texts(out["copies-message"]["children"]) == ["Kept one and deleted 1 transaction."]
+    assert repo.load_transactions()["id"].tolist() == [mine]
+    assert "Check these by hand" not in texts(out["copies-body"]["children"])
+

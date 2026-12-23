@@ -25,7 +25,8 @@ When a copy has a category you set yourself, the transaction kept takes it,
 and its note if the one kept has none.
 
 The sets left alone are listed for checking by hand, on the Settings page or
-here. Once you've marked a set as checked, it isn't listed again.
+here. Once you've marked a set as different purchases, it isn't listed again;
+if it's one purchase, keep_one() keeps one of its transactions.
 """
 import argparse
 import re
@@ -171,6 +172,47 @@ def mark_checked(date, amount, card):
             db.set_meta(conn, CHECKED, [*checked, key])
 
 
+def _delete_onto(conn, ids, partner):
+    """
+    Delete these transactions, each after giving the transaction kept in its
+    place what's worth keeping: a category you set (when it outranks the
+    kept one's), a note when the kept one has none, its tags, and its split
+    when the kept one isn't split.
+
+    Args:
+        ids (list[int]): The transactions to delete.
+        partner (dict): Each one's id -> the id of the transaction kept in its place.
+
+    Returns:
+        int: How many were deleted.
+    """
+    rows = {r["id"]: dict(r) for r in conn.execute(
+        f"SELECT id, notes, {', '.join(LABEL)} FROM transactions WHERE id IN "
+        f"({', '.join('?' * len(ids))}) OR id IN ({', '.join('?' * len(partner)) or 'NULL'})",
+        (*ids, *partner.values()))}
+    gone = set(ids)
+    for copy in sorted(ids, key=lambda i: _rank(rows.get(i, {}).get("category_source"))):
+        keep = partner.get(copy)
+        if keep is None or keep in gone or copy not in rows:
+            continue
+        mine, theirs = rows[copy], rows[keep]
+        if _rank(mine["category_source"]) < _rank(theirs["category_source"]):
+            theirs.update({k: mine[k] for k in LABEL})
+            conn.execute(f"UPDATE transactions SET {', '.join(k + ' = ?' for k in LABEL)} WHERE id = ?",
+                         (*(mine[k] for k in LABEL), keep))
+        if (mine["notes"] or "").strip() and not (theirs["notes"] or "").strip():
+            theirs["notes"] = mine["notes"]
+            conn.execute("UPDATE transactions SET notes = ? WHERE id = ?", (mine["notes"], keep))
+        # Tags go along, and a split if the one kept isn't split itself
+        conn.execute("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag) "
+                     "SELECT ?, tag FROM transaction_tags WHERE transaction_id = ?", (keep, copy))
+        if not conn.execute("SELECT 1 FROM splits WHERE transaction_id = ?", (keep,)).fetchone():
+            conn.execute("UPDATE splits SET transaction_id = ? WHERE transaction_id = ?", (keep, copy))
+    deleted = conn.executemany("DELETE FROM transactions WHERE id = ?", [(i,) for i in ids]).rowcount
+    db.labels_changed(conn)
+    return deleted
+
+
 def remove(ids):
     """
     Back up the database, then delete these transactions. A category you set
@@ -187,32 +229,44 @@ def remove(ids):
         return 0
     db.backup("remove-duplicates")
     with db.connect() as conn:
-        partner = find(conn).set_index("id")["kept_id"].to_dict()
-        rows = {r["id"]: dict(r) for r in conn.execute(
-            f"SELECT id, notes, {', '.join(LABEL)} FROM transactions WHERE id IN "
-            f"({', '.join('?' * len(ids))}) OR id IN ({', '.join('?' * len(partner)) or 'NULL'})",
-            (*ids, *partner.values()))}
-        gone = set(ids)
-        for copy in sorted(ids, key=lambda i: _rank(rows.get(i, {}).get("category_source"))):
-            keep = partner.get(copy)
-            if keep is None or keep in gone or copy not in rows:
-                continue
-            mine, theirs = rows[copy], rows[keep]
-            if _rank(mine["category_source"]) < _rank(theirs["category_source"]):
-                theirs.update({k: mine[k] for k in LABEL})
-                conn.execute(f"UPDATE transactions SET {', '.join(k + ' = ?' for k in LABEL)} WHERE id = ?",
-                             (*(mine[k] for k in LABEL), keep))
-            if (mine["notes"] or "").strip() and not (theirs["notes"] or "").strip():
-                theirs["notes"] = mine["notes"]
-                conn.execute("UPDATE transactions SET notes = ? WHERE id = ?", (mine["notes"], keep))
-            # Tags go along, and a split if the one kept isn't split itself
-            conn.execute("INSERT OR IGNORE INTO transaction_tags (transaction_id, tag) "
-                         "SELECT ?, tag FROM transaction_tags WHERE transaction_id = ?", (keep, copy))
-            if not conn.execute("SELECT 1 FROM splits WHERE transaction_id = ?", (keep,)).fetchone():
-                conn.execute("UPDATE splits SET transaction_id = ? WHERE transaction_id = ?", (keep, copy))
-        deleted = conn.executemany("DELETE FROM transactions WHERE id = ?", [(i,) for i in ids]).rowcount
-        db.labels_changed(conn)
-    return deleted
+        return _delete_onto(conn, ids, find(conn).set_index("id")["kept_id"].to_dict())
+
+
+def one_purchase(conn, date, amount, card):
+    """
+    The transactions of one date, amount and card, the one keep_one() keeps
+    first: a category you set beats the old CSV's, which beats a guess, then
+    the oldest.
+
+    Returns:
+        pd.DataFrame: id, name and category_source.
+    """
+    rows = pd.read_sql_query(
+        "SELECT id, COALESCE(NULLIF(merchant, ''), description_raw) AS name, category_source FROM transactions "
+        "WHERE date = ? AND amount_cents = ? AND card = ?", conn, params=(date, int(round(amount * 100)), card))
+    return _ranked(rows).drop(columns="rank").reset_index(drop=True)
+
+
+def keep_one(date, amount, card):
+    """
+    A set left alone is one purchase after all: back up the database, keep
+    one of its transactions (see one_purchase()) and delete the others. A
+    category you set on one of them, a note, its tags and its split move to
+    the one kept, as remove() does.
+
+    Returns:
+        int: How many were deleted.
+    """
+    if settings.DEMO_MODE:
+        raise PermissionError("The demo's data has no copies to remove.")
+    with db.connect() as conn:
+        if len(one_purchase(conn, date, amount, card)) < 2:
+            return 0
+    db.backup("keep-one")
+    with db.connect() as conn:
+        ids = one_purchase(conn, date, amount, card)["id"].astype(int).tolist()
+        kept, others = ids[0], ids[1:]
+        return _delete_onto(conn, others, {other: kept for other in others})
 
 
 def main(argv=None):
@@ -236,7 +290,7 @@ def main(argv=None):
         print("\nLeft alone, since the names look like different purchases. Check these by hand:")
         for date, amount, card, names in others:
             print(f"{date}  {fmt.money(amount):>10}  {card_label(card):<22}  {' / '.join(names)}")
-        print("Once you've checked one, mark it in Settings > Copies and it stops showing up.")
+        print("In Settings > Copies, mark each one as different purchases, or keep one if it's one purchase.")
 
     if args.remove and len(copies):
         print(f"\nRemoved {fmt.plural(remove(copies['id']), 'transaction')}. "

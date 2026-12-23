@@ -309,8 +309,9 @@ def test_every_page_works_with_no_data(client):
     assert "Groceries" in texts(find_props(page, "categories-table"))
     assert "No rules yet" in text_of(find_props(page, "rules-table"))
     status = texts(find_props(page, "categorizer-status"))
-    assert status[0].startswith("Learned from 0 categorized transactions across 0 merchants.")
-    assert status[1] == f"The model starts once you have {categorize.MIN_EXAMPLES} categorized transactions."
+    assert status[0].startswith("Learned from 0 transactions you labeled, across 0 merchants: categories you picked "
+                                "or accepted, your rules' and the old CSV's, never its own guesses.")
+    assert status[1] == f"The model starts once you've labeled {categorize.MIN_EXAMPLES} transactions."
     assert find_props(page, "backtest-result")["children"] is None
 
     # The budget starts with typing your own numbers; the card comparison with amounts you type

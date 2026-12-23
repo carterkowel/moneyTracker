@@ -14,7 +14,7 @@ from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
 from config import settings
-from core import categorize, db, duplicates, merging, repo, score_mqtt, tags, trips
+from core import categorize, db, duplicates, fmt, merging, repo, score_mqtt, tags, trips
 from core.categorize import backtest
 from core.parsers import CARD_NAMES, card_label
 from core.parsers.common import DEMO_CARDS
@@ -546,7 +546,54 @@ def copies_checked(_clicks):
         raise PreventUpdate
     date, cents, card = clicked["key"].split("|", 2)
     duplicates.mark_checked(date, int(cents) / 100, card)
-    return copies_refreshed(), message("Marked as checked. It won't be listed again.")
+    return copies_refreshed(), message("Marked as different purchases. They won't be listed again.")
+
+
+def _set_of(key):
+    """A set's key, 'date|cents|card' -> (date, amount in dollars, card)."""
+    date, cents, card = key.split("|", 2)
+    return date, int(cents) / 100, card
+
+
+@callback(
+    Output("copies-one-confirm", "displayed"),
+    Output("copies-one-confirm", "message"),
+    Output("copies-one-key", "data"),
+    Input({"type": "copies-same", "key": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def ask_keep_one(_clicks):
+    """Say which transaction stays and which go, before deleting anything."""
+    clicked = _personal_click()
+    if clicked is None:
+        raise PreventUpdate
+    date, amount, card = _set_of(clicked["key"])
+    with db.connect() as conn:
+        rows = duplicates.one_purchase(conn, date, amount, card)
+    if len(rows) < 2:
+        raise PreventUpdate
+    kept, others = rows["name"].iloc[0], rows["name"].iloc[1:].tolist()
+    gone = (f"the other {len(others)}" if len(others) > 2 else " and ".join(others))
+    return True, (f"Keep {kept} ({date}, {fmt.money(amount)}, {card_label(card)}) and delete {gone}? The one kept "
+                  "takes a category, note, tags or split you set on the others. A backup is saved first."), \
+        clicked["key"]
+
+
+@callback(
+    Output("copies-body", "children", allow_duplicate=True),
+    Output("copies-message", "children", allow_duplicate=True),
+    Input("copies-one-confirm", "submit_n_clicks"),
+    State("copies-one-key", "data"),
+    prevent_initial_call=True,
+)
+def keep_one(submitted, key):
+    if settings.DEMO_MODE or not submitted or not key:
+        raise PreventUpdate
+    try:
+        deleted = duplicates.keep_one(*_set_of(key))
+    except PermissionError as e:
+        return no_update, message(str(e), ok=False)
+    return copies_refreshed(), message(f"Kept one and deleted {_plural(deleted, 'transaction')}.")
 
 
 # ---------- Rules ----------

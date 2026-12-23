@@ -10,7 +10,7 @@ import pytest
 
 from core.cards import catalog as cat
 from core.cards import engine
-from core.cards.spending import Spending, classify, monthly_spending, what_if
+from core.cards.spending import Spending, classify, monthly_spending, reward_category, what_if
 
 CATEGORIES = {"categories": [
     {"key": "groceries", "name": "Groceries", "from": ["Groceries"]},
@@ -36,9 +36,9 @@ def make_catalog(*cards):
     return cat.build({"cards": list(cards)}, CATEGORIES)
 
 
-def spending(monthly, months=12, by_card=None):
+def spending(monthly, months=12, by_card=None, categories=CATEGORIES):
     """Spending from {key: amount per month, or a list of monthly amounts}."""
-    keys = [c["key"] for c in CATEGORIES["categories"]]
+    keys = [c["key"] for c in categories["categories"]]
     total = np.zeros((len(keys), months))
     for key, amounts in monthly.items():
         total[keys.index(key)] = amounts
@@ -229,7 +229,7 @@ def test_the_best_assignment_matches_trying_every_one():
 
     best, masks = engine.best_assignment(subsets, cards)
 
-    n = len(subsets.active)
+    n = len(subsets.blocks)
     brute = max(
         sum(subsets.net(card, False)[sum(1 << b for b in range(n) if owner[b] == j)] for j, card in enumerate(cards))
         for owner in itertools.product(range(len(cards)), repeat=n)
@@ -249,6 +249,151 @@ def test_break_even_is_where_a_fee_card_starts_paying_for_itself():
     assert engine.break_even(catalog.card("flat"), data, [catalog.card("premium")], catalog) is None, "no fee"
     richer = make_catalog(PREMIUM, {"id": "rich", "name": "Rich", "base": 5})
     assert engine.break_even(richer.card("premium"), data, [richer.card("rich")], richer) is None, "never ahead"
+
+
+# ---------- Stores that don't take every card ----------
+
+PICKY = {"categories": [
+    {"key": "groceries", "name": "Groceries", "from": ["Groceries"]},
+    {"key": "no_amex", "name": "Grocers that don't take Amex", "phrase": "grocers that don't take Amex",
+     "within": "groceries", "takes": ["visa", "mastercard"], "merchants": ["NO FRILLS"]},
+    {"key": "warehouse", "name": "Warehouse club", "within": "other", "takes": ["mastercard"],
+     "merchants": ["COSTCO"]},
+    {"key": "other", "name": "Everything else"},
+]}
+AMEX = {"id": "amex", "name": "Amex Card", "network": "amex", "base": 2,
+        "tiers": [{"categories": ["groceries"], "rate": 5}]}
+MASTERCARD = {"id": "mc", "name": "Mastercard Card", "network": "mastercard", "base": 1}
+PICKY_SPEND = {"groceries": 100, "no_amex": 50, "warehouse": 200, "other": 100}
+
+
+def test_stores_that_dont_take_a_card_earn_nothing_on_it():
+    catalog = cat.build({"cards": [AMEX, MASTERCARD]}, PICKY)
+    data = spending(PICKY_SPEND, categories=PICKY)
+    amex = catalog.card("amex")
+    # 5% on groceries and 2% on everything else, but not at No Frills or Costco
+    assert engine.annual_rewards(amex, data.total, catalog) == pytest.approx(12 * (100 * 0.05 + 100 * 0.02))
+    assert engine.annual_rewards(amex, data.total, catalog, honor=False) == pytest.approx(
+        12 * (150 * 0.05 + 300 * 0.02)), "a purchase that went through earns, whatever the list says"
+    assert engine.annual_rewards(catalog.card("mc"), data.total, catalog) == pytest.approx(12 * 450 * 0.01)
+
+    detail = engine.detail(amex, data.total, catalog)
+    lines = {line.key: line for line in detail.lines}
+    assert (lines["warehouse"].refused, lines["warehouse"].rewards, lines["warehouse"].spend) == (True, 0, 2400)
+    assert lines["no_amex"].refused and not lines["groceries"].refused
+    assert lines["groceries"].rewards == pytest.approx(1200 * 0.05)
+    assert detail.rewards == pytest.approx(12 * (100 * 0.05 + 100 * 0.02))
+
+
+def test_the_best_split_puts_a_stores_spending_on_a_card_it_takes():
+    catalog = cat.build({"cards": [AMEX, MASTERCARD]}, PICKY)
+    data = spending(PICKY_SPEND, categories=PICKY, by_card={"amex": {"groceries": 100, "other": 100},
+                                                            "mc": {"no_amex": 50, "warehouse": 200}})
+    result = engine.compare(catalog, data)
+    split = result.best_split
+    assert {p.card.id: p.keys for p in split.parts} == {"amex": ["groceries", "other"], "mc": ["no_amex", "warehouse"]}
+    assert split.net == pytest.approx(12 * (100 * 0.05 + 100 * 0.02 + 250 * 0.01))
+    assert result.now.rewards == pytest.approx(split.net), "that's how you pay already"
+    amex_alone = next(o for o in result.singles if o.card_ids == ["amex"])
+    assert amex_alone.rewards == pytest.approx(12 * (100 * 0.05 + 100 * 0.02)), "nothing from Costco or No Frills"
+
+
+def test_a_split_is_said_the_way_you_would_pay():
+    from pages.tools.cards.components import assignment
+
+    visa = {"id": "visa", "name": "Visa Card", "network": "visa", "base": 1.5}
+    catalog = cat.build({"cards": [AMEX, MASTERCARD, visa]}, PICKY)
+    data = spending(PICKY_SPEND, categories=PICKY)
+
+    def said(**parts):
+        option = engine.Option("pair", [engine.Part(catalog.card(card), keys) for card, keys in parts.items()], 0, 0)
+        return assignment(option, data, catalog)
+
+    # The card for everything else is "the rest", though Costco puts more on the Mastercard
+    assert said(amex=["groceries", "other"], mc=["no_amex", "warehouse"]) == \
+        "Mastercard Card for grocers that don't take Amex and warehouse club, Amex Card for the rest"
+    # A kind inside another on the same card goes without saying
+    assert said(mc=["groceries", "no_amex"], amex=["other", "warehouse"]).startswith("Mastercard Card for groceries, ")
+    # One left on "the rest" while the kind it's inside is on another card is named
+    assert said(mc=["groceries"], visa=["no_amex", "other"]) == \
+        "Mastercard Card for groceries, Visa Card for grocers that don't take Amex and the rest"
+    # Costco takes neither the Amex nor the Visa
+    assert said(visa=["no_amex"], amex=["groceries", "warehouse", "other"]) == \
+        "Visa Card for grocers that don't take Amex, Amex Card for the rest (warehouse club takes neither card)"
+
+
+def test_what_your_cards_earned_counts_every_purchase_they_made():
+    """Say Costco took the Amex once: the purchase went through, so it earned."""
+    catalog = cat.build({"cards": [AMEX, MASTERCARD]}, PICKY)
+    now, unknown = engine.current_setup(spending({"warehouse": 100}, categories=PICKY,
+                                                 by_card={"amex": {"warehouse": 100}}), catalog)
+    assert (now.rewards, unknown) == (pytest.approx(12 * 100 * 0.02), 0)
+
+
+def test_rewards_for_many_picks_match_one_pick_at_a_time():
+    """The split search works out every pick at once; each must match working it out on its own."""
+    rng = np.random.default_rng(3)
+    catalog = cat.build({"cards": [GROCER, DINE, AMEX, MASTERCARD]}, {"categories": [
+        *CATEGORIES["categories"][:-1], *PICKY["categories"][1:3], CATEGORIES["categories"][-1]]})
+    total = rng.uniform(0, 400, size=(len(catalog.keys), 7))
+    subsets = engine.Subsets(total, catalog)
+    for card in catalog.cards:
+        together = engine.picked_rewards(card, subsets.mask, subsets.spend, catalog)
+        one_by_one = [engine.annual_rewards(card, subsets.mask[p][:, None] * total, catalog)
+                      for p in range(subsets.count)]
+        assert together == pytest.approx(one_by_one), card.id
+
+
+def test_with_many_kinds_small_ones_share_a_card():
+    """The best split tries 3 ** kinds ways, so past a limit some kinds go on a card together."""
+    catalog = make_catalog(GROCER, FLAT)
+    data = spending({"groceries": 400, "sobeys": 20, "dining": 100, "transit": 50, "carshare": 10, "other": 300})
+
+    def blocks(limit):
+        return [[catalog.keys[j] for j in block] for block in engine.Subsets(data.total, catalog, limit).blocks]
+
+    assert blocks(13) == [["groceries"], ["sobeys"], ["dining"], ["transit"], ["carshare"], ["other"]]
+    assert blocks(5) == [["groceries", "sobeys"], ["dining"], ["transit"], ["carshare"], ["other"]], \
+        "a store goes with the kind it's within"
+    assert blocks(4) == [["groceries", "sobeys"], ["dining"], ["transit", "carshare"], ["other"]], \
+        "then the two smallest"
+
+    picky = cat.build({"cards": [AMEX, MASTERCARD]}, PICKY)
+    tiny = spending({"groceries": 100, "no_amex": 5, "warehouse": 1, "other": 50}, categories=PICKY)
+    assert [[picky.keys[j] for j in block] for block in engine.Subsets(tiny.total, picky, 3).blocks] == [
+        ["groceries", "other"], ["no_amex"], ["warehouse"]], "stores that don't take every card stay by themselves"
+
+
+@pytest.mark.parametrize("name, category, kind", [
+    ("COSTCO WHOLESALE", "Groceries", "costco"),
+    ("COSTCO GAS", "Transportation", "costco_gas"),
+    ("NO FRILLS", "Groceries", "no_amex_grocers"),
+    ("REAL CANADIAN SUPERSTORE", "Groceries", "no_amex_grocers"),
+    ("FRESHCO", "Groceries", "freshco"),
+    ("SAFEWAY", "Groceries", "sobeys"),
+    ("WALMART", "Groceries", "other"),
+    ("SUPERSTORE GAS", "Transportation", "gas"),
+])
+def test_the_shipped_store_groups_catch_their_stores(name, category, kind):
+    assert reward_category(name, category, cat.load().categories) == kind
+
+
+def test_networks_and_the_stores_that_take_them_are_checked():
+    with pytest.raises(cat.CatalogError, match="network must be"):
+        make_catalog({"id": "x", "name": "X", "network": "discover"})
+    with pytest.raises(cat.CatalogError, match="card networks are"):
+        cat.build({"cards": []}, {"categories": [{"key": "other", "name": "Everything else", "takes": ["discover"]}]})
+    loop = {"categories": [{"key": "a", "name": "A", "within": "b"}, {"key": "b", "name": "B", "within": "a"},
+                           {"key": "other", "name": "Everything else"}]}
+    with pytest.raises(cat.CatalogError, match="within itself"):
+        cat.build({"cards": []}, loop)
+
+    catalog = cat.build({"cards": [AMEX, {"id": "plain", "name": "Plain"}]}, PICKY)
+    assert (catalog.card("amex").network, catalog.card("plain").network) == ("amex", None)
+    assert catalog.lineage("no_amex") == ["no_amex", "groceries"]
+    warehouse = catalog.by_key["warehouse"]
+    assert not warehouse.takes_card(catalog.card("amex"))
+    assert warehouse.takes_card(catalog.card("plain")), "a card whose network isn't known is taken everywhere"
 
 
 # ---------- What-if ----------
@@ -286,6 +431,7 @@ def test_the_shipped_catalog_loads_and_says_where_each_card_came_from():
         assert card.source_url.startswith("https://"), card.id
         assert card.last_verified, card.id
         assert card.short, card.id
+        assert card.network in cat.NETWORKS, f"{card.id}: stores that don't take every card need its network"
     for key in ("bmo_cashback", "scotia_momentum", "scotia_scene"):
         assert catalog.card(key) is not None, f"{key} matches the card ids in your data"
 

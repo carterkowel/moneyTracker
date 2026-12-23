@@ -21,6 +21,7 @@ CATALOG_FILE = CONFIG / "card_catalog.json"
 REWARD_CATEGORIES_FILE = CONFIG / "reward_categories.json"
 PERIODS = ("month", "year")
 OTHER = "other"
+NETWORKS = {"visa": "Visa", "mastercard": "Mastercard", "amex": "Amex"}
 
 
 class CatalogError(ValueError):
@@ -36,6 +37,11 @@ class RewardCategory:
     within: str | None = None  # counts as this kind for cards that don't name it
     from_categories: tuple = ()  # your categories that land here, lowercased
     merchants: tuple = ()  # merchant name starts, uppercased
+    takes: tuple = ()  # the card networks these stores take; empty: every network
+
+    def takes_card(self, card):
+        """Whether these stores take the card. A card whose network isn't known is taken everywhere."""
+        return not self.takes or card.network is None or card.network in self.takes
 
     @functools.cached_property
     def pattern(self):
@@ -72,6 +78,7 @@ class Card:
     name: str
     short: str
     issuer: str = ""
+    network: str | None = None  # "visa", "mastercard" or "amex"; None: not known, so taken everywhere
     annual_fee: float = 0.0
     first_year_fee: float | None = None  # None: same as the annual fee
     base: float = 0.0  # percent back on everything else
@@ -121,6 +128,15 @@ class Catalog:
     def card(self, card_id):
         return next((c for c in self.cards if c.id == card_id), None)
 
+    def lineage(self, key):
+        """The key, then the kinds it's within, nearest first: ['freshco', 'sobeys', 'groceries']."""
+        by_key = self.by_key or {c.key: c for c in self.categories}
+        out = []
+        while key in by_key and key not in out:
+            out.append(key)
+            key = by_key[key].within
+        return out
+
     def with_cards(self, extra):
         """This catalog plus more cards, e.g. your own from the form."""
         return replace(self, cards=(*self.cards, *extra))
@@ -149,15 +165,26 @@ def load_reward_categories(raw):
             within=item.get("within"),
             from_categories=tuple(name.lower() for name in item.get("from", ())),
             merchants=tuple(name.upper() for name in item.get("merchants", ())),
+            takes=tuple(str(network).lower() for network in item.get("takes", ())),
         ))
     keys = [c.key for c in categories]
     if len(set(keys)) != len(keys):
         raise CatalogError("Two reward categories have the same key.")
     if OTHER not in keys:
         raise CatalogError(f"The reward categories need an '{OTHER}' category for everything else.")
+    by_key = {c.key: c for c in categories}
     for c in categories:
         if c.within and c.within not in keys:
             raise CatalogError(f"Reward category {c.key} is within {c.within}, which doesn't exist.")
+        unknown = [network for network in c.takes if network not in NETWORKS]
+        if unknown:
+            raise CatalogError(f"Reward category {c.key} takes {unknown}; card networks are {', '.join(NETWORKS)}.")
+        seen, key = [], c.key
+        while key is not None:
+            if key in seen:
+                raise CatalogError(f"Reward category {c.key} ends up within itself.")
+            seen.append(key)
+            key = by_key[key].within
     return tuple(categories)
 
 
@@ -170,6 +197,9 @@ def card_from_dict(item, keys, custom=False):
     name = str(item.get("name") or "").strip()
     if not card_id or not name:
         raise CatalogError("Every card needs an id and a name.")
+    network = str(item.get("network") or "").strip().lower() or None
+    if network is not None and network not in NETWORKS:
+        raise CatalogError(f"{name}: the network must be {', '.join(NETWORKS)}, or left out.")
 
     value = 1.0
     if item.get("earn", "cash") == "points":
@@ -211,6 +241,7 @@ def card_from_dict(item, keys, custom=False):
         name=name,
         short=item.get("short") or name,
         issuer=item.get("issuer", ""),
+        network=network,
         annual_fee=_number(item.get("annual_fee", 0), f"{name}: the annual fee"),
         first_year_fee=_number(item.get("first_year_fee"), f"{name}: the first-year fee", allow_none=True),
         base=pct(item.get("base", 0), "the base rate"),

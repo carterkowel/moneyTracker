@@ -6,7 +6,7 @@ import pytest
 
 from config import settings
 from core import repo, score
-from support import transactions
+from support import texts, transactions
 
 import api
 
@@ -118,6 +118,20 @@ def test_not_enough_data_yet(data_dir):
 def test_rides_without_a_rides_category(data_dir):
     half_year()
     assert compute(dt.date(2026, 12, 13), {**CONFIG, "rides_categories": ["Scooters"]})["rides"] is None
+
+
+def test_settings_counts_the_months_under_your_target(client, monkeypatch):
+    """Settings says how many recent months were at or under the target. The gadget still gets its streak."""
+    half_year()
+    repo.set_setting(score.TARGET_SETTING, 400.0)
+    monkeypatch.setattr(score.dt, "date", _Today)
+    result = repo.spending_score()
+    assert [(f"{m:%b}", hit) for m, hit in result["hits"]] == [
+        ("Jun", True), ("Jul", True), ("Aug", True), ("Sep", True), ("Oct", True), ("Nov", False)]
+    assert result["streak"] == 0 and "hits" not in compute(dt.date(2026, 12, 13)), "the gadget's fields as before"
+    words = texts(client.visit("/settings"))
+    assert "At or under the target in 5 of the last 6 months." in words
+    assert not any("in a row" in w for w in words)
 
 
 # ---------- The API ----------

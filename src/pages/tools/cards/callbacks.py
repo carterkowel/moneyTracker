@@ -215,6 +215,7 @@ def _summary(result, rows, data, catalog, first_year):
     Input("custom-add", "n_clicks"),
     Input({"type": "custom-remove", "id": ALL}, "n_clicks"),
     State("custom-name", "value"),
+    State("custom-network", "value"),
     State("custom-fee", "value"),
     State("custom-base", "value"),
     State({"type": "custom-kind", "row": ALL}, "value"),
@@ -223,7 +224,7 @@ def _summary(result, rows, data, catalog, first_year):
     State("cards-custom", "data"),
     prevent_initial_call=True,
 )
-def edit_custom_cards(_add, _remove, name, fee, base_rate, kinds, rates, caps, saved):
+def edit_custom_cards(_add, _remove, name, network, fee, base_rate, kinds, rates, caps, saved):
     """Add a card from the form, or remove one. Your cards live in this browser only."""
     saved = list(saved or [])
     trigger = ctx.triggered_id
@@ -252,6 +253,8 @@ def edit_custom_cards(_add, _remove, name, fee, base_rate, kinds, rates, caps, s
 
     item = {"id": f"custom-{uuid.uuid4().hex[:8]}", "name": name, "short": name,
             "annual_fee": fee or 0, "base": base_rate or 0, "tiers": tiers}
+    if network:
+        item["network"] = network
     try:
         card_catalog.card_from_dict(item, card_catalog.load().keys, custom=True)
     except card_catalog.CatalogError as error:
