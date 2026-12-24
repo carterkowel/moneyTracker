@@ -6,10 +6,11 @@ Spending on trips' days in everyday categories counts as travel throughout
 (core/trips.py).
 """
 import pandas as pd
-from dash import ALL, Input, Output, State, callback, ctx
+from dash import ALL, Input, Output, State, callback, ctx, dcc, html
 from dash.exceptions import PreventUpdate
 
 from components.chart_legend import chart_legend
+from components.links import merchant_href
 from components.period_filter import period_ids
 from core import categorize, eating_out, fmt, merchant, repo, trips
 from core.budgets import budgets, current_month
@@ -178,9 +179,11 @@ def open_detail(click, _clicks, preset, year, start, end, card, category, group)
     value = trigger["value"]
     if trigger["kind"] == "merchant":
         picked = rows[merchant_names(rows) == value]
-        title, search = merchant.display(value), value
-    else:
-        picked = rows[rows[group] == value]
-        title = series_name(group, value)
-        search = card_label(value) if group == "Card" else value
+        title = merchant.display(value)
+        body = detail_body(picked, value)
+        body.append(html.P(dcc.Link(f"More about {title} →", href=merchant_href(value)), className="mt-1 mb-0"))
+        return True, f"{title} · {short_span(months)}", body
+    picked = rows[rows[group] == value]
+    title = series_name(group, value)
+    search = card_label(value) if group == "Card" else value
     return True, f"{title} · {short_span(months)}", detail_body(picked, search)

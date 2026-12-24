@@ -270,16 +270,6 @@ hr {
   margin-bottom: 0;
 }
 
-/* "Up to date" tiles, one per card */
-.mt-card-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-.mt-card-status {
-  min-width: 14rem;
-}
-
 /* Upload drop zone */
 .mt-dropzone {
   background: var(--mt-surface);
@@ -675,6 +665,35 @@ hr {
 }
 .mt-link-button .mt-subtle {
   text-decoration: none;
+}
+
+/* Your cards in use: the purchases under each row of what you missed, in a section you open */
+.mt-data-table tr.mt-has-purchases > th,
+.mt-data-table tr.mt-has-purchases > td {
+  border-bottom: 0;
+  padding-bottom: 0.125rem;
+}
+.mt-data-table tr.mt-purchases-row > td {
+  padding-top: 0;
+}
+.mt-purchases-row summary {
+  color: var(--mt-muted);
+  cursor: pointer;
+  font-size: 0.8125rem;
+  width: fit-content;
+}
+.mt-purchases-row summary:hover {
+  color: var(--mt-accent);
+}
+.mt-purchases-row details[open] > summary {
+  margin-bottom: 0.25rem;
+}
+.mt-data-table .mt-purchases {
+  margin-bottom: 0.5rem;
+}
+.mt-data-table .mt-purchases th,
+.mt-data-table .mt-purchases td {
+  padding: 0.25rem 0.5rem;
 }
 
 /* ---------- Budget: one bar per bucket, against its target ---------- */
@@ -1224,4 +1243,325 @@ hr {
 }
 .DayPickerKeyboardShortcuts_showSpan {
   color: var(--mt-on-accent);
+}
+
+/* ---------- Two views of a page, as tabs (components/page_tabs.py) ---------- */
+.mt-page-tabs {
+  border-bottom: 1px solid var(--mt-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin-bottom: 1.25rem;
+}
+.mt-page-tab {
+  border-bottom: 2px solid transparent;
+  color: var(--mt-muted);
+  margin-bottom: -1px;
+  padding: 0 0 0.5rem;
+  text-decoration: none;
+}
+a.mt-page-tab:hover {
+  color: var(--mt-text);
+}
+.mt-page-tab.active {
+  border-bottom-color: var(--mt-accent);
+  color: var(--mt-text);
+  font-weight: 600;
+}
+
+/* ---------- Month in review ---------- */
+.mt-review-head {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.mt-month-steps {
+  display: flex;
+  font-size: 0.875rem;
+  gap: 1.25rem;
+}
+.mt-disabled {
+  color: var(--mt-muted);
+  cursor: default;
+}
+.mt-tile-value .mt-of {
+  color: var(--mt-muted);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  margin-left: 0.5rem;
+}
+.mt-score-bar {
+  display: flex;
+  gap: 2px;
+}
+.mt-score-bar > span {
+  background: var(--mt-hairline);
+  border-radius: 2px;
+  flex: 1 1 0;
+  height: 8px;
+}
+.mt-score-bar > span.on {
+  background: var(--mt-accent);
+}
+.mt-streak {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mt-streak > span {
+  align-items: center;
+  color: var(--mt-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 0.6875rem;
+  gap: 3px;
+}
+.mt-streak-box {
+  border: 1.5px solid var(--mt-accent);
+  border-radius: 3px;
+  display: block;
+  height: 14px;
+  width: 14px;
+}
+.mt-streak-box.on {
+  background: var(--mt-accent);
+}
+.mt-look {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mt-look li {
+  border-top: 1px solid var(--mt-hairline);
+  font-size: 0.875rem;
+  padding: 0.625rem 0;
+}
+.mt-look li:first-child {
+  border-top: 0;
+  padding-top: 0.25rem;
+}
+.mt-look-title {
+  display: block;
+  font-weight: 600;
+}
+.mt-note-input {
+  margin-bottom: 0.5rem;
+  max-width: 48rem;
+}
+.mt-note-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+/* ---------- Statement check: a mark per card per month, each state its own shape ---------- */
+.mt-coverage th,
+.mt-coverage td {
+  padding: 0.4rem 0.5rem;
+}
+.mt-coverage td,
+.mt-coverage thead th:not(:first-child) {
+  text-align: center;
+}
+.mt-mark {
+  border-radius: 50%;
+  display: inline-block;
+  height: 12px;
+  vertical-align: middle;
+  width: 12px;
+}
+.mt-mark-full {
+  background: var(--mt-accent);
+}
+.mt-mark-partial {
+  background: linear-gradient(90deg, var(--mt-warn) 50%, transparent 50%);
+  border: 1.5px solid var(--mt-warn);
+}
+.mt-mark-none {
+  border: 1.5px dashed var(--mt-warn);
+}
+.mt-mark-open {
+  background: var(--mt-muted);
+  height: 6px;
+  width: 6px;
+}
+.mt-mark-before {
+  color: var(--mt-muted);
+}
+.mt-coverage-key {
+  color: var(--mt-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  gap: 0.25rem 1.25rem;
+  margin-bottom: 0.5rem;
+}
+.mt-coverage-key > span {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.4rem;
+}
+.mt-missing {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mt-missing li {
+  align-items: flex-start;
+  border-top: 1px solid var(--mt-hairline);
+  display: flex;
+  font-size: 0.875rem;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+}
+.mt-missing li:first-child {
+  border-top: 0;
+}
+.mt-missing .bi {
+  color: var(--mt-warn);
+}
+.mt-missing-text {
+  flex: 1 1 auto;
+}
+
+/* A footnote with several notes */
+ul.mt-notes {
+  padding-left: 1.1rem;
+}
+ul.mt-notes li + li {
+  margin-top: 0.25rem;
+}
+
+/* ---------- What-if planner ---------- */
+.mt-whatif-change {
+  border: 0;
+  border-top: 1px solid var(--mt-hairline);
+  margin: 0;
+  padding: 0.85rem 0;
+}
+.mt-panel-title + .mt-whatif-change {
+  border-top: 0;
+  padding-top: 0.25rem;
+}
+.mt-whatif-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  justify-content: space-between;
+}
+.mt-whatif-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.mt-legend-plain {
+  float: none;
+  font-size: inherit;
+  margin-bottom: 0.25rem;
+}
+.mt-whatif-subs label {
+  padding: 0.15rem 0;
+}
+.mt-whatif-bar {
+  height: 10px;
+  margin-bottom: 0.75rem;
+}
+.mt-whatif-bar-empty {
+  background: var(--mt-hairline);
+  border-radius: 999px;
+}
+.mt-whatif-lines {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+.mt-whatif-lines li {
+  align-items: baseline;
+  display: flex;
+  font-size: 0.875rem;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+.mt-whatif-lines li > .mt-num {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.mt-whatif-lines + .mt-whatif-lines {
+  border-top: 1px solid var(--mt-hairline);
+  padding-top: 0.5rem;
+}
+
+/* ---------- A merchant's page ---------- */
+.mt-field-group {
+  min-width: 0;
+}
+.mt-inline-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.mt-inline-controls .mt-field-wide {
+  min-width: 14rem;
+}
+.mt-budget-link {
+  align-self: flex-end;
+  font-size: 0.875rem;
+  padding-bottom: 0.45rem;
+}
+.mt-days {
+  align-items: flex-end;
+  border-bottom: 1px solid var(--mt-border-strong);
+  display: flex;
+  gap: 6px;
+  height: 9rem;
+  padding-top: 1.25rem;
+}
+.mt-day {
+  align-items: center;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  height: 100%;
+  justify-content: flex-end;
+  position: relative;
+}
+.mt-day-bar {
+  border-radius: 4px 4px 0 0;
+  display: block;
+  min-height: 1px;
+  width: 100%;
+  max-width: 2rem;
+}
+.mt-day-count {
+  color: var(--mt-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.mt-day-name {
+  bottom: -1.5rem;
+  color: var(--mt-muted);
+  font-size: 0.75rem;
+  position: absolute;
+}
+.mt-days + p {
+  margin-top: 2rem !important;
+}
+.mt-facts th {
+  color: var(--mt-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  width: 1%;
+}
+.mt-merchant-link {
+  font-size: 0.875rem;
+  margin: -0.25rem 0 0.5rem;
+}
+.mt-merchant-link:empty {
+  display: none;
 }

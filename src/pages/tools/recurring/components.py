@@ -1,8 +1,7 @@
 """The parts of the Recurring charges page."""
-from urllib.parse import urlencode
-
 from dash import dcc, html
 
+from components.links import merchant_href
 from core import fmt, merchant
 from core.parsers import card_label
 from core.recurring import recent_rise
@@ -34,11 +33,10 @@ WIDE = "d-none d-sm-table-cell"
 
 
 def _name_cell(item, phone=None):
-    search = "/transactions?" + urlencode({"q": item.merchant})
     detail = f"{item.category} · {card_label(item.card)}"
     if item.others:
         detail += " · other charges there aren't counted"
-    return html.Th([dcc.Link(merchant.display(item.merchant), href=search, className="d-block"),
+    return html.Th([dcc.Link(merchant.display(item.merchant), href=merchant_href(item.merchant), className="d-block"),
                     html.Span(detail, className="mt-subtle d-block"),
                     html.Span(phone, className="mt-subtle d-block d-sm-none") if phone else None], scope="row")
 

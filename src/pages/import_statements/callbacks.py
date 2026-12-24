@@ -10,8 +10,8 @@ from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
 
-from components.card_status import card_status
 from core import categorize, importer, repo
+from . import statement_check
 from .components import counts, file_summary, import_result, preview
 
 SHOWN = {"display": "block"}
@@ -110,7 +110,7 @@ def import_files(n_clicks, store):
     review = unsure + unknown if result["added"] else 0
     # The files are used up, so a second click can't import them twice
     return (import_result(result, review), None, result["batch_id"] if result["added"] else None,
-            INLINE if result["added"] else HIDDEN, card_status(repo.load_transactions()), None)
+            INLINE if result["added"] else HIDDEN, statement_check.panel(), None)
 
 
 @callback(
@@ -141,4 +141,4 @@ def undo_import(n_clicks, batch_id):
         return dbc.Alert(f"Couldn't undo the import: {e}", color="danger"), no_update, no_update, no_update
     message = dbc.Alert(f"Import undone: removed {removed} transaction{'s' if removed != 1 else ''}.",
                         color="secondary")
-    return message, None, HIDDEN, card_status(repo.load_transactions())
+    return message, None, HIDDEN, statement_check.panel()
