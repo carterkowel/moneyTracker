@@ -57,6 +57,132 @@ def test_bmo_pdf_old_layout_across_new_year():
     assert df["Date"].dt.year.tolist() == [2022, 2022, 2023]
 
 
+def test_bmo_pdf_purchase_made_before_the_period():
+    # Bought Oct. 31 and posted Nov. 3, the first day of a Nov. 3 - Dec. 2 statement
+    lines = (BMO_PDF_LINES[:5] + ["Oct. 31", "Nov. 3", "SHOPPERS DRUG MART #0123 VANCOUVER BC", "10.00"]
+             + BMO_PDF_LINES[5:-1] + ["$68.17"])
+    statement = parse_statement(make_pdf(lines), "bmo.pdf")
+    df = statement.transactions
+    assert statement.matches_subtotal is True
+    assert df.loc[df["Amount"] == 10.00, "Date"].tolist() == [pd.Timestamp("2025-10-31")]
+
+
+def test_bmo_pdf_across_new_year_with_a_purchase_from_before_the_period():
+    lines = ["BMO CashBack Mastercard", "Statement period", "Dec. 3, 2025 - Jan. 2, 2026",
+             "TRANS DATE POSTING DATE DESCRIPTION AMOUNT ($)", "Card number: XXXX XXXX XXXX 1234",
+             "Nov. 30", "Dec. 3", "SHOPPERS DRUG MART #0123 VANCOUVER BC", "10.00",
+             "Dec. 31", "Jan. 1", "SAVE ON FOODS #2231 VANCOUVER BC", "45.67",
+             "Jan. 1", "Jan. 2", "STARBUCKS 0123 VANCOUVER BC", "12.50",
+             "Subtotal for card number XXXX XXXX XXXX 1234", "$68.17"]
+    df = parse_statement(make_pdf(lines), "bmo.pdf").transactions.sort_values("Date")
+    assert df["Date"].dt.strftime("%Y-%m-%d").tolist() == ["2025-11-30", "2025-12-31", "2026-01-01"]
+
+
+def test_bmo_pdf_old_layout_purchase_made_before_the_period():
+    lines = list(BMO_OLD_PDF_LINES)
+    lines[lines.index("+$58.17")] = "+$63.17"
+    at = lines.index("Card Number: 5191 2300 0000 1234") + 1
+    lines[at:at] = ["Nov. 30", "Dec. 3", "LONDON DRUGS 12 VANCOUVER BC", "1234567890120", "5.00"]
+    df = parse_statement(make_pdf(lines), "bmo.pdf").transactions
+    assert df.loc[df["Amount"] == 5.00, "Date"].tolist() == [pd.Timestamp("2022-11-30")]
+
+
+@pytest.mark.parametrize("month, day, start, end, expected", [
+    ("Oct", 31, "2025-11-03", "2025-12-02", "2025-10-31"),  # bought before the period, posted in it
+    ("Nov", 15, "2025-11-03", "2025-12-02", "2025-11-15"),
+    ("Nov", 30, "2025-12-03", "2026-01-02", "2025-11-30"),  # a period that runs into the new year
+    ("Jan", 1, "2025-12-03", "2026-01-02", "2026-01-01"),
+    ("Dec", 30, "2026-01-03", "2026-02-02", "2025-12-30"),  # bought last year, on January's statement
+    ("Feb", 29, "2024-02-03", "2024-03-02", "2024-02-29"),
+])
+def test_bmo_pdf_transaction_years(month, day, start, end, expected):
+    from core.parsers.bmo_pdf import transaction_date
+    period = (pd.Timestamp(start), pd.Timestamp(end))
+    assert transaction_date(month, day, period) == pd.Timestamp(expected)
+
+
+def test_bmo_pdf_impossible_date():
+    from core.parsers.bmo_pdf import transaction_date
+    with pytest.raises(ValueError):
+        transaction_date("Feb", 30, (pd.Timestamp("2025-02-03"), pd.Timestamp("2025-03-02")))
+
+
+# Pieces of a current-layout statement, for the variations below
+BMO_TOP = BMO_PDF_LINES[:5]  # the card's name, the period, the column headings and the card number
+SAVE_ON = ["Nov. 3", "Nov. 4", "SAVE ON FOODS #2231 VANCOUVER BC", "45.67"]
+STARBUCKS = ["Nov. 12", "Nov. 13", "STARBUCKS 0123 VANCOUVER BC", "12.50"]
+
+
+def bmo_subtotal(amount):
+    return ["Subtotal for card number XXXX XXXX XXXX 1234", amount]
+
+
+def read_bmo(*pages):
+    """(date, amount, description) for each transaction read from a made-up statement, in date order."""
+    df = parse_statement(make_pdf(*pages), "bmo.pdf").transactions.sort_values("Date")
+    return list(zip(df["Date"].dt.strftime("%m-%d"), df["Amount"], df["Description"]))
+
+
+def test_bmo_pdf_over_two_pages():
+    page_2 = ["BMO CashBack Mastercard", "Page 2 of 2", BMO_TOP[3], BMO_TOP[4]] + STARBUCKS + bmo_subtotal("$58.17")
+    expected = [("11-03", 45.67, "SAVE ON FOODS #2231 VANCOUVER BC"), ("11-12", 12.50, "STARBUCKS 0123 VANCOUVER BC")]
+    assert read_bmo(BMO_TOP + SAVE_ON + ["(continued on next page)", "Page 1 of 2"], page_2) == expected
+    # Without the "continued" line, the next page's column headings end the first page's list
+    assert read_bmo(BMO_TOP + SAVE_ON + ["Page 1 of 2"], page_2) == expected
+
+
+def test_bmo_pdf_skips_lines_between_transactions():
+    """Such as a note under a purchase in another currency, or a page's footer."""
+    lines = (BMO_TOP + ["Nov. 5", "Nov. 6", "NETFLIX.COM LOS GATOS CA", "21.60", "USD 15.49 @ 1.394448"]
+             + ["Page 1 of 1"] + SAVE_ON + bmo_subtotal("$67.27"))
+    assert read_bmo(lines) == [("11-03", 45.67, "SAVE ON FOODS #2231 VANCOUVER BC"),
+                               ("11-05", 21.60, "NETFLIX.COM LOS GATOS CA")]
+
+
+@pytest.mark.parametrize("printed", [
+    ["Nov. 3", "Nov. 4", "AMAZON.CA*AB12C3", "AMAZON.CA ON"],  # a description over two lines
+    ["Nov. 3 Nov. 4", "AMAZON.CA*AB12C3 AMAZON.CA ON"],  # both dates on one line
+    ["Nov. 3 Nov. 4 AMAZON.CA*AB12C3", "AMAZON.CA ON"],  # the description starting beside them
+    ["Nov. 3", "Nov. 4 AMAZON.CA*AB12C3 AMAZON.CA ON"],
+])
+def test_bmo_pdf_keeps_every_part_of_a_description(printed):
+    lines = BMO_TOP + printed + ["1,234.56"] + bmo_subtotal("$1,234.56")
+    assert read_bmo(lines) == [("11-03", 1234.56, "AMAZON.CA*AB12C3 AMAZON.CA ON")]
+
+
+def test_bmo_pdf_subtotal_beside_its_heading():
+    lines = BMO_TOP + SAVE_ON + STARBUCKS + ["Subtotal for card number XXXX XXXX XXXX 1234 $58.17"]
+    assert [amount for _, amount, _ in read_bmo(lines)] == [45.67, 12.50]
+
+
+def test_bmo_pdf_with_an_amount_it_cant_place_is_refused():
+    """A purchase in US dollars with its USD amount on a line of its own: refused, not imported at the wrong amount."""
+    lines = BMO_TOP + ["Nov. 5", "Nov. 6", "NETFLIX.COM LOS GATOS CA", "15.49", "21.60"] + SAVE_ON + bmo_subtotal("$67.27")
+    with pytest.raises(StatementError, match=r"add up to \$61\.16, but its subtotal is \$67\.27"):
+        parse_statement(make_pdf(lines), "bmo.pdf")
+
+
+@pytest.mark.parametrize("line, is_date", [
+    ("Nov. 3", True), ("NOV 3", True), ("Sept. 5", True), ("Sep 5", True), ("June 30", True),
+    ("Nov. 3 Nov. 4", True), ("Nov. 3 SAVE ON FOODS", True),
+    ("USD 15.49 @ 1.394448", False), ("MARKET 12", False), ("Mayfair 24", False), ("Dec. 2, 2025", False),
+    ("Card number: XXXX XXXX XXXX 1234", False), ("Nov.3", False),
+])
+def test_bmo_pdf_what_starts_a_transaction(line, is_date):
+    from core.parsers.bmo_pdf import DATE_AT_START
+    assert bool(DATE_AT_START.fullmatch(line)) is is_date
+
+
+def test_bmo_pdf_old_layout_spells_september_sept():
+    lines = list(BMO_OLD_PDF_LINES)
+    lines[lines.index("Dec. 3, 2022 - Jan. 2, 2023")] = "Aug. 17, 2022 - Sept. 16, 2022"
+    lines[lines.index("Dec. 5"):lines.index("Dec. 5") + 2] = ["Sept. 5", "Sept. 6"]
+    lines[lines.index("Dec. 28"):lines.index("Dec. 28") + 2] = ["Aug. 28", "Aug. 29"]
+    lines[lines.index("Jan. 1"):lines.index("Jan. 1") + 2] = ["Sept. 1", "Sept. 2"]
+    df = parse_statement(make_pdf(lines), "bmo.pdf").transactions.sort_values("Date")
+    assert df["Date"].dt.strftime("%Y-%m-%d").tolist() == ["2022-08-28", "2022-09-01", "2022-09-05"]
+
+
 def test_bmo_pdf_that_doesnt_add_up_is_refused():
     lines = BMO_PDF_LINES[:-1] + ["$99.99"]
     with pytest.raises(StatementError, match=r"add up to \$58\.17, but its subtotal is \$99\.99"):

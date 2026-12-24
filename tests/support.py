@@ -189,14 +189,15 @@ def data_url(raw, mime="text/csv"):
     return f"data:{mime};base64,{base64.b64encode(raw).decode()}"
 
 
-def make_pdf(lines):
-    """A one-page PDF with each string on its own line, so its text comes back in order."""
+def make_pdf(*pages):
+    """A PDF with a page for each list of strings, each string on its own line, so its text comes back in order."""
     doc = fitz.open()
-    page = doc.new_page(width=612, height=1600)
-    y = 30
-    for line in lines:
-        page.insert_text((30, y), line, fontsize=9)
-        y += 12
+    for lines in pages:
+        page = doc.new_page(width=612, height=1600)
+        y = 30
+        for line in lines:
+            page.insert_text((30, y), line, fontsize=9)
+            y += 12
     raw = doc.tobytes()
     doc.close()
     return raw

@@ -11,7 +11,7 @@ from core import categorize, db, importer, repo, splits
 from core.cards import catalog as card_catalog
 from core.plot_theme import DARK, DARK_STEPS, NEEDS_COLOR, NEUTRAL, NOT_SORTED_COLOR, WANTS_COLOR
 from support import (
-    BMO_CSV, SCOTIA_CSV, data_url, find_props, id_key, make_pdf, text_of, texts, transactions, values, write_root_csv,
+    BMO_CSV, BMO_PDF_LINES, SCOTIA_CSV, data_url, find_props, id_key, make_pdf, text_of, texts, transactions, values, write_root_csv,
     year_of_data,
 )
 
@@ -413,6 +413,22 @@ def test_import_then_undo(client):
 
     out = import_files(client, None)
     assert message_of(out, "import-result") == ["Nothing to import. Drop a statement first."]
+
+
+def test_a_pdf_statement_after_the_csv_adds_only_whats_new(client):
+    """The PDF and CSV readers give a purchase the same date and amount, so the PDF's copies are noticed."""
+    import_files(client, upload(client, [(BMO_CSV, "bmo.csv")])["import-store"]["data"])
+
+    # The statement for the same days, plus a purchase made after the CSV was downloaded
+    lines = BMO_PDF_LINES[:-2] + ["Nov. 20", "Nov. 21", "PETRO-CANADA 1234 VANCOUVER BC", "61.20",
+                                  "Subtotal for card number XXXX XXXX XXXX 1234", "$119.37"]
+    store = upload(client, [(make_pdf(lines), "statement.pdf")])["import-store"]["data"]
+    out = show(client, store)
+    assert out["import-button"]["children"] == "Import 1 transaction"
+    out = import_files(client, store)
+    assert message_of(out, "import-result")[0].startswith("Added 1 new transaction: $61.20 in purchases.")
+    df = repo.load_transactions()
+    assert sorted(df["Amount"]) == [-20.00, 12.50, 45.67, 61.20]
 
 
 def test_new_merchants_wait_for_review(client):
