@@ -179,14 +179,14 @@ def for_month(conn, month, config=None, shown=12):
     Returns:
         dict: score (or None without a target or the score's categories),
         label, spent, target, target_source ('set' or 'typical'), typical,
-        streak (months in a row at or under the target, up to this one), and
-        hits: (first day, at or under the target) for up to `shown` months
-        ending with this one, from your first month of data, oldest first.
+        and hits: (first day, at or under the target) for up to `shown`
+        months ending with this one, from your first month of data, oldest
+        first.
     """
     config = config or load_config()
     first = conn.execute("SELECT MIN(date) FROM transactions").fetchone()[0]
     result = {"score": None, "label": config["no_data_label"], "spent": None, "target": None,
-              "target_source": None, "typical": None, "streak": 0, "hits": []}
+              "target_source": None, "typical": None, "hits": []}
     if first is None or not _have_category(conn, config["categories"]):
         return result
 
@@ -204,15 +204,11 @@ def for_month(conn, month, config=None, shown=12):
         return {**result, "label": config["no_target_label"]}
 
     value = score(spent, target, config)
-    streak, m = 0, month
-    while m >= first and totals.get(m, 0.0) <= target:
-        streak, m = streak + 1, _add_months(m, -1)
     months = [_add_months(month, -n) for n in reversed(range(shown))]
     return {
         **result,
         "score": value, "label": label(value, config),
         "target": round(target, 2), "target_source": "set" if set_target else "typical",
-        "streak": streak,
         "hits": [(m, totals.get(m, 0.0) <= target) for m in months if m >= first],
     }
 

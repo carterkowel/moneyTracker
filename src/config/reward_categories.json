@@ -5,6 +5,12 @@
     "A merchant matches when its cleaned name starts with the word or phrase (so EVO matches 'EVO CAR SHARE' but not 'EVOLVE').",
     "Otherwise the transaction's category decides ('from', ignoring case), and anything left over is 'other'.",
     "'within' makes a kind count as part of another for every card that doesn't name it: a card's grocery rate also covers Sobeys-family stores.",
+    "It goes up more than one step: FreshCo is within Sobeys-family stores, which are within groceries.",
+    "'takes' lists the card networks a kind's stores take (visa, mastercard, amex); left out, they take every card.",
+    "A card on another network earns nothing there in the comparison, which puts that spending on a card the store takes.",
+    "Which stores take which cards is from Ratehub (https://www.ratehub.ca/blog/the-3-best-credit-cards-to-offset-rising-food-prices)",
+    "and Milesopedia (https://milesopedia.com/en/reviews/credit-cards/amex-cobalt-5x-categories-eligible-merchants/), December 2026.",
+    "Stores change what they take, so check yours.",
     "Cards decide what counts from the merchant's type (its MCC), so these are close, not exact."
   ],
   "categories": [
@@ -18,11 +24,31 @@
       "key": "sobeys",
       "name": "Sobeys-family stores",
       "phrase": "Sobeys-family stores",
-      "note": "Safeway, Sobeys, FreshCo, IGA, Thrifty Foods and their sister stores",
+      "note": "Safeway, Sobeys, IGA, Thrifty Foods and their sister stores",
       "within": "groceries",
-      "merchants": ["SAFEWAY", "SOBEYS", "FRESHCO", "FOODLAND", "IGA", "THRIFTY FOODS", "LONGO'S", "LONGOS",
+      "merchants": ["SAFEWAY", "SOBEYS", "FOODLAND", "IGA", "THRIFTY FOODS", "LONGO'S", "LONGOS",
                     "FARM BOY", "MARCHE BONICHOIX", "BONICHOIX", "TRADITION MARKETS", "LES MARCHES TRADITION",
                     "PETES FROOTIQUE", "COOPERATIVE IGA"]
+    },
+    {
+      "key": "freshco",
+      "name": "FreshCo",
+      "phrase": "FreshCo",
+      "note": "A Sobeys-family store that doesn't take Amex",
+      "within": "sobeys",
+      "takes": ["visa", "mastercard"],
+      "merchants": ["FRESHCO"]
+    },
+    {
+      "key": "no_amex_grocers",
+      "name": "Grocers that don't take Amex",
+      "phrase": "grocers that don't take Amex",
+      "note": "No Frills, Real Canadian Superstore, Loblaws, Food Basics and most other Loblaw grocery stores",
+      "within": "groceries",
+      "takes": ["visa", "mastercard"],
+      "merchants": ["NO FRILLS", "NOFRILLS", "REAL CANADIAN SUPERSTORE", "REAL CDN SUPERSTORE", "RCSS",
+                    "ATLANTIC SUPERSTORE", "LOBLAWS", "ZEHRS", "FORTINOS", "YOUR INDEPENDENT GROCER", "VALU-MART",
+                    "PROVIGO", "FOOD BASICS"]
     },
     {
       "key": "dining",
@@ -42,8 +68,16 @@
       "name": "Gas",
       "note": "Gas stations, found by name",
       "merchants": ["ESSO", "SHELL", "PETRO-CANADA", "PETRO CANADA", "PETROCAN", "CHEVRON", "HUSKY", "MOBIL",
-                    "PIONEER", "ULTRAMAR", "IRVING OIL", "SUNOCO", "FAS GAS", "CO-OP GAS", "COSTCO GAS",
-                    "COSTCO GASOLINE", "SUPERSTORE GAS"]
+                    "PIONEER", "ULTRAMAR", "IRVING OIL", "SUNOCO", "FAS GAS", "CO-OP GAS", "SUPERSTORE GAS"]
+    },
+    {
+      "key": "costco_gas",
+      "name": "Costco gas",
+      "phrase": "Costco gas",
+      "note": "Costco's gas bars take only Mastercard",
+      "within": "gas",
+      "takes": ["mastercard"],
+      "merchants": ["COSTCO GAS", "COSTCO GASOLINE"]
     },
     {
       "key": "transit",
@@ -97,11 +131,20 @@
       "from": ["Travel"]
     },
     {
+      "key": "costco",
+      "name": "Costco",
+      "phrase": "Costco",
+      "note": "Takes only Mastercard, and cards don't count it as a grocery store",
+      "within": "other",
+      "takes": ["mastercard"],
+      "merchants": ["COSTCO WHOLESALE", "COSTCO"]
+    },
+    {
       "key": "other",
       "name": "Everything else",
       "phrase": "everything else",
-      "note": "Shopping, health and the rest. Costco and Walmart land here: cards don't count them as grocery stores",
-      "merchants": ["COSTCO WHOLESALE", "COSTCO", "WALMART", "WAL-MART"]
+      "note": "Shopping, health and the rest. Walmart lands here: cards don't count it as a grocery store",
+      "merchants": ["WALMART", "WAL-MART"]
     }
   ]
 }

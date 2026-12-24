@@ -7,7 +7,7 @@ import dash_bootstrap_components as dbc
 from dash import dcc, html
 
 from core import fmt
-from core.cards.catalog import OTHER
+from core.cards.catalog import NETWORKS, OTHER
 from core.plot_theme import NEEDS_COLOR, WANTS_COLOR, paint
 
 NOW_COLOR = NEEDS_COLOR  # your cards today, in the stronger step of the navy accent
@@ -30,6 +30,15 @@ def names(keys, catalog, lower=False):
     return ", ".join(words[:-1]) + " and " + words[-1]
 
 
+def top_kinds(keys, catalog):
+    """
+    The kinds worth naming among these: one that's within another of them
+    goes without saying ('groceries' covers Sobeys-family stores beside it).
+    """
+    inside = set(keys)
+    return [k for k in keys if not any(a in inside for a in catalog.lineage(k)[1:])]
+
+
 def summary(card, catalog):
     """The card's rates in a few words: its own summary, or one written from its rates."""
     if card.summary and not card.chosen:
@@ -47,13 +56,36 @@ def summary(card, catalog):
 
 
 def assignment(option, spending, catalog):
-    """'BMO CashBack for Groceries, Scotia Scene for the rest': the card with the most spending gets 'the rest'."""
+    """
+    'BMO CashBack for groceries, Scotia Scene for the rest': the card that
+    gets everything else is 'the rest' (with nothing else spent, the card
+    with the most spending). A kind inside another on the same card goes
+    without saying; one on 'the rest' while the kind it's inside is on
+    another card is named: 'Scene for Sobeys-family stores and the rest'.
+    Stores that take none of the cards come last: '(Costco takes neither
+    card)'.
+    """
     per_year = dict(zip(spending.keys, spending.per_year()))
-    parts = sorted(option.parts, key=lambda p: sum(per_year[k] for k in p.keys))
+    cards = [p.card for p in option.parts]
+    nowhere = [k for p in option.parts for k in p.keys
+               if per_year.get(k, 0) > 0.5 and not any(catalog.by_key[k].takes_card(c) for c in cards)]
+    parts = sorted(option.parts, key=lambda p: (OTHER in p.keys and per_year.get(OTHER, 0) > 0.5,
+                                                sum(per_year[k] for k in p.keys)))
     if len(parts) == 1:
-        return f"{parts[0].card.short} for everything"
-    phrases = [f"{p.card.short} for {names(p.keys, catalog, lower=True)}" for p in parts[:-1]]
-    return ", ".join(phrases) + f", {parts[-1].card.short} for the rest"
+        text = f"{parts[0].card.short} for everything"
+    else:
+        phrases = [f"{p.card.short} for {names(top_kinds(keys, catalog), catalog, lower=True)}" for p in parts[:-1]
+                   if (keys := [k for k in p.keys if k not in nowhere])]
+        # A kind in 'the rest' whose parent kind went on another card is named, or it'd seem to go with its parent
+        elsewhere = {k for p in parts[:-1] for k in p.keys}
+        apart = [k for k in parts[-1].keys if k not in nowhere and set(catalog.lineage(k)[1:]) & elsewhere]
+        rest = (f"{names(apart, catalog, lower=True)} and the rest" if apart else "the rest")
+        text = ", ".join(phrases + [f"{parts[-1].card.short} for {rest}"])
+    if nowhere:
+        verbs = {1: ("doesn't take it", "don't take it"), 2: ("takes neither card", "take neither card")}.get(
+            len(cards), ("takes none of them", "take none of them"))
+        text += f" ({names(nowhere, catalog, lower=True)} {verbs[len(nowhere) > 1]})"
+    return text
 
 
 # ---------- Spending ----------
@@ -194,6 +226,8 @@ def earn_panel():
 
 
 def _rate_text(line, card):
+    if line.refused:
+        return "Not taken"
     tier = line.tier
     if tier is None:
         return rate(card.base)
@@ -273,6 +307,11 @@ def card_notes(card, d, catalog, held, break_even, monthly_spend):
     if d.card.chosen:
         items.append(f"You pick the categories; {names(d.card.chosen, catalog, lower=True)} earn the most for you.")
     items += [_cap_note(cap, catalog, d.card.base) for cap in d.caps]
+    refused = [line for line in d.lines if line.refused and line.spend > 0.5]
+    if refused:
+        items.append(f"Not taken at {names([line.key for line in refused], catalog, lower=True)}: the "
+                     f"{fmt.money(sum(line.spend for line in refused), cents=False)} a year you spend there earns "
+                     "nothing on this card.")
     if card.annual_fee > 0:
         if break_even is None:
             items.append(f"Its {fmt.money(card.annual_fee, cents=False)} fee doesn't pay off against the best "
@@ -314,7 +353,9 @@ def card_notes(card, d, catalog, held, break_even, monthly_spend):
 
 def custom_panel(catalog):
     """A form to add a card the catalog doesn't have, and the ones you've added."""
-    kinds = [{"label": c.name, "value": c.key} for c in catalog.categories if c.key != OTHER]
+    # Store groups that are only there for which cards they take aren't kinds a card names
+    kinds = [{"label": c.name, "value": c.key} for c in catalog.categories if c.key != OTHER and not c.takes]
+    networks = [{"label": label, "value": key} for key, label in NETWORKS.items()]
 
     def field(label, input_id, component, width):
         return dbc.Col([dbc.Label(label, html_for=input_id, className="mt-label"), component], xs=12, sm=width)
@@ -336,12 +377,16 @@ def custom_panel(catalog):
         html.P("For a card the list doesn't have, or to try made-up rates. Points cards: enter what the points are "
                "worth as a percent, e.g. 2 points per dollar at 1 cent each is 2%.", className="mt-subtle"),
         dbc.Row([
-            field("Name", "custom-name", dbc.Input(id="custom-name", placeholder="e.g. My store card"), 6),
+            field("Name", "custom-name", dbc.Input(id="custom-name", placeholder="e.g. My store card"), 8),
+            field("Network", "custom-network", dbc.Select(id="custom-network", options=networks,
+                                                         placeholder="Not sure"), 4),
             field("Annual fee", "custom-fee", dbc.InputGroup([dbc.InputGroupText("$"), dbc.Input(
-                id="custom-fee", type="number", min=0, step="any", placeholder="0")]), 3),
+                id="custom-fee", type="number", min=0, step="any", placeholder="0")]), 6),
             field("On everything else", "custom-base", dbc.InputGroup([dbc.Input(
-                id="custom-base", type="number", min=0, step="any", placeholder="1"), dbc.InputGroupText("%")]), 3),
+                id="custom-base", type="number", min=0, step="any", placeholder="1"), dbc.InputGroupText("%")]), 6),
         ], className="g-3 mb-2"),
+        html.P("The network decides where it's taken: Costco takes only Mastercard, and some grocers don't take "
+               "Amex. Not sure: it's counted as taken everywhere.", className="mt-subtle"),
         html.Div("Higher rates (optional). Leave the cap blank if there isn't one.", className="mt-label"),
         *bonus_rows,
         html.Div([
@@ -357,7 +402,9 @@ def custom_list(cards, catalog):
         return None
     items = [html.Li([
         html.Span([html.Span(card.name, className="mt-strong"), " ",
-                   html.Span(f"{fmt.money(card.annual_fee, cents=False)} fee · {summary(card, catalog)}",
+                   html.Span(" · ".join(filter(None, [NETWORKS.get(card.network),
+                                                      f"{fmt.money(card.annual_fee, cents=False)} fee",
+                                                      summary(card, catalog)])),
                              className="mt-subtle")]),
         dbc.Button("Remove", id={"type": "custom-remove", "id": card.id}, color="link", size="sm"),
     ], className="mt-custom-item") for card in cards]

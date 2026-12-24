@@ -16,7 +16,7 @@ from core.cards import catalog as card_catalog
 from core.cards import wallet
 from core.overview import ended
 from core.periods import filter_period
-from .components import names, rate
+from .components import names, rate, top_kinds
 
 dash.register_page(__name__, path="/tools/cards/yours", title="Your cards in use")
 
@@ -71,31 +71,45 @@ def guide_panel(w, catalog, span):
             groups.setdefault((use.card.id, use.rate, use.cap, use.per), []).append(use)
     for (_, pct, cap, per), uses in groups.items():
         card = uses[0].card
-        label = names([u.key for u in uses], catalog)
+        # A kind inside another on the same row goes without saying: Sobeys-family stores beside Groceries
+        shown = top_kinds([u.key for u in uses], catalog)
+        label = names(shown, catalog)
         note = ""
         if cap is not None:
             label += f", up to {fmt.money(cap, cents=False)} {PER.get(per, 'a year')}"
-            label += " together" if len(uses) > 1 else ""
+            label += " together" if len(shown) > 1 else ""
             past = f"Past {fmt.money(cap, cents=False)}"
-            then = [(u.then.short if u.then is not None else card.short, u.then_rate, catalog.by_key[u.key].phrase)
-                    for u in uses]
-            to = {name for name, _, _ in then}
-            if len(set(then_rate for _, then_rate, _ in then)) == 1 and len(to) == 1:
-                name, then_rate, _ = then[0]
+            then = {}  # (card, rate) past the cap -> the kinds that go there
+            for u in uses:
+                then.setdefault((u.then.short if u.then is not None else card.short, u.then_rate), []).append(u.key)
+            if len(then) == 1:
+                (name, then_rate), = then
                 note = (f"{past}, switch to {name} ({rate(then_rate)})." if name != card.short else
                         f"{past}, it earns {rate(then_rate)}.")
-            elif len(to) == 1:
-                note = f"{past}, switch to {to.pop()}: " + ", ".join(
-                    f"{rate(then_rate)} on {phrase}" for _, then_rate, phrase in then) + "."
+            elif len({name for name, _ in then}) == 1:
+                name = next(iter(then))[0]
+                note = (f"{past}, " + ("it earns " if name == card.short else f"switch to {name}: ") + ", ".join(
+                    f"{rate(then_rate)} on {names(top_kinds(keys, catalog), catalog, lower=True)}"
+                    for (_, then_rate), keys in then.items()) + ".")
             else:
-                note = f"{past}: " + "; ".join(f"{phrase} on {name} ({rate(then_rate)})"
-                                               for name, then_rate, phrase in then) + "."
+                note = f"{past}: " + "; ".join(f"{names(top_kinds(keys, catalog), catalog, lower=True)} on {name}"
+                                               f" ({rate(then_rate)})" for (name, then_rate), keys in then.items()) + "."
+        # A store that doesn't take one of your cards: say why it's on this one
+        picky = [catalog.by_key[k] for k in shown
+                 if not all(catalog.by_key[k].takes_card(held) for held in w.held)]
+        if picky:
+            why = (picky[0].note + "." if len(picky) == 1 else
+                   " ".join(f"{c.name}: {c.note}." for c in picky))
+            note = f"{note} {why}".strip()
         rows.append((label, card.short, f"{rate(pct)} back", note))
 
-    extras = [u for u in w.uses if u.card.id == primary.id and u.rate > primary.base]
+    extras = {}  # rate -> kinds the card for everything else is also best for, past its base rate
+    for u in w.uses:
+        if u.card.id == primary.id and u.rate > primary.base:
+            extras.setdefault(u.rate, []).append(u.key)
     rows.append(("Everything else", primary.short, f"{rate(primary.base)} back",
-                 "Also best for " + names([u.key for u in extras], catalog, lower=True) + " at " +
-                 ", ".join(rate(u.rate) for u in extras) + "." if extras else ""))
+                 "Also best for " + _and(f"{names(top_kinds(keys, catalog), catalog, lower=True)} at {rate(pct)}"
+                                         for pct, keys in extras.items()) + "." if extras else ""))
     used = {u.card.id for u in w.uses} | {primary.id}
     for card in w.held:
         if card.id not in used:
@@ -205,7 +219,7 @@ def cap_notes(w, catalog):
             continue
         per = PER.get(c.per, "a year")
         text = (f"{c.card.short}'s {rate(c.rate)} stops at {fmt.money(c.cap, cents=False)} of "
-                f"{names(c.keys, catalog, lower=True)} {per}.")
+                f"{names(top_kinds(c.keys, catalog), catalog, lower=True)} {per}.")
         if c.per == "month":
             over = sorted({m for m, _ in c.months_over})
             if not over:

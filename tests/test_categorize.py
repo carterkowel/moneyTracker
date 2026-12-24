@@ -178,14 +178,22 @@ def test_unsure_guesses_are_left_uncategorized_with_suggestions(seeds):
     assert sorted(p.suggestions) == ["Groceries", "Restaurants", "Shopping"]
 
 
-def test_guesses_waiting_for_review_arent_learned_from():
+def test_it_learns_only_from_labels_you_set():
+    """Its own guesses, however sure, aren't learned from: a wrong one would only get surer."""
     labeled = history([
         ("2025-01-03", "JJ BEAN", "Groceries", "model", 0.6),
         ("2025-01-04", "SAVE ON FOODS", "Groceries", "seed", 0.9),
-        ("2025-01-05", "IKEA", "Shopping", "manual"),
+        ("2025-01-05", "PHO HOA", "Groceries", "memory", 0.99),
+        ("2025-01-06", "IKEA", "Shopping", "manual"),
+        ("2025-01-07", "COMPASS", "Transportation", "rule"),
+        ("2025-01-08", "SAFEWAY", "Groceries", "legacy"),
     ])
-    assert trusted(labeled, 0.85)["description"].tolist() == ["SAVE ON FOODS", "IKEA"]
-    assert trusted(labeled, 0.95)["description"].tolist() == ["IKEA"]
+    assert trusted(labeled)["description"].tolist() == ["IKEA", "COMPASS", "SAFEWAY"]
+
+    categorizer = Categorizer(labeled, use_model=False)
+    assert categorizer.learned_from == 3
+    [p] = predict(categorizer, "PHO HOA")
+    assert p.source != "memory", "its own sure guess about Pho Hoa didn't teach it anything"
 
 
 # ---------- The model ----------

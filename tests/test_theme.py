@@ -79,3 +79,22 @@ def test_the_page_is_set_to_light_or_dark_before_it_draws(client):
     assert 'localStorage.getItem("mt-theme-choice")' in theme.HEAD_SCRIPT
     layout = client.http.get("/_dash-layout").get_data(as_text=True)
     assert all(f'"{item_id}"' in layout for item_id in theme.ITEMS)
+
+
+def test_styles_and_icons_come_from_the_app_itself(client):
+    """No page asks another site for its look: Bootstrap and its icons are served with the app."""
+    page = client.http.get("/").get_data(as_text=True)
+    sheets = [href.split("?")[0] for href in re.findall(r'<link[^>]*href="([^"]+\.css[^"]*)"', page)]
+    assert sheets[:2] == ["/assets/vendor/bootstrap-5.3.6/bootstrap.min.css",
+                          "/assets/vendor/bootstrap-icons-1.11.3/bootstrap-icons.min.css"]
+    assert "/assets/theme.css" in sheets[2:], "the theme comes after Bootstrap, so it wins"
+    assert not re.search(r'(href|src)="(https?:)?//', page), "nothing from another site"
+    for path in sheets[:2] + ["/assets/vendor/bootstrap-icons-1.11.3/fonts/bootstrap-icons.woff2",
+                              "/assets/vendor/bootstrap-icons-1.11.3/fonts/bootstrap-icons.woff"]:
+        response = client.http.get(path)
+        assert response.status_code == 200 and len(response.data) > 10_000, path
+        response.close()
+    layout = client.http.get("/_dash-layout").get_data(as_text=True)
+    assert "fa-solid" not in layout and "fa-brands" not in layout, "no Font Awesome icons left"
+    assert '"bi bi-github fs-5"' in layout
+

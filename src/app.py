@@ -13,19 +13,23 @@ from core import db, plot_theme
 db.init_db()
 plot_theme.register()
 
+# Bootstrap and its icons, served from assets/vendor rather than a CDN, so no
+# page asks another site for anything. Same versions dash-bootstrap-components
+# pointed to (dbc.themes.BOOTSTRAP and dbc.icons.BOOTSTRAP); their licenses are
+# beside them.
+VENDOR_CSS = ("vendor/bootstrap-5.3.6/bootstrap.min.css", "vendor/bootstrap-icons-1.11.3/bootstrap-icons.min.css")
+
 # Initialize the app. Colors, fonts and borders are in assets/theme.css,
-# which Dash loads automatically.
+# which Dash loads automatically. assets/vendor isn't loaded automatically:
+# it's listed first, below, so theme.css comes after Bootstrap.
 app = dash.Dash(
     __name__,
     use_pages=True,
-    external_stylesheets=[
-        dbc.themes.BOOTSTRAP,
-        dbc.icons.BOOTSTRAP,
-        "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css",
-    ],
+    assets_path_ignore=["^vendor$"],
     suppress_callback_exceptions=True,
     title='moneyTracker'
 )
+app.config.external_stylesheets = [app.get_asset_url(path) for path in VENDOR_CSS]
 app.index_string = theme.INDEX_STRING  # sets light or dark before the page draws
 
 # Refuse oversized requests before they are read. Each statement is also

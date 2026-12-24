@@ -319,18 +319,22 @@ def copies_body(copies, others):
         parts += [
             html.H3("Check these by hand", className="h6 mt-3"),
             html.P("Same day, amount and card, but the names look like different purchases, so they were left "
-                   "alone. If they're one purchase, delete the extra on the Transactions page.",
-                   className="text-secondary small"),
+                   "alone. If they are different purchases, choose They're different and the set stops showing "
+                   "up. If they're one purchase, choose Keep one: you'll see which is kept before anything is "
+                   "deleted.", className="text-secondary small"),
             dbc.Table([
                 html.Thead(html.Tr([html.Th("Date"), html.Th("Card"), html.Th("Names"),
                                     html.Th("Amount", className="text-end"),
-                                    html.Th(html.Span("Checked", className="visually-hidden"))])),
+                                    html.Th(html.Span("What they are", className="visually-hidden"))])),
                 html.Tbody([
                     html.Tr([html.Td(date, className="mt-nowrap"), html.Td(card_label(card)),
                              html.Td(" / ".join(names)), html.Td(fmt.money(amount), className="text-end mt-amount"),
-                             html.Td(dbc.Button("They're different", color="link", size="sm", className="p-0",
-                                                id={"type": "copies-checked", "key": set_key(date, amount, card)}),
-                                     className="text-end mt-nowrap")])
+                             html.Td([
+                                 dbc.Button("They're different", color="link", size="sm", className="p-0 me-3",
+                                            id={"type": "copies-checked", "key": set_key(date, amount, card)}),
+                                 dbc.Button("Keep one", color="link", size="sm", className="p-0",
+                                            id={"type": "copies-same", "key": set_key(date, amount, card)}),
+                             ], className="text-end mt-nowrap")])
                     for date, amount, card, names in others
                 ]),
             ], size="sm", className="mt-table", responsive=True),
@@ -407,8 +411,9 @@ def rule_form(category_names, cards, editable):
 # ---------- The categorizer ----------
 
 def categorizer_status(summary, model_installed):
-    learned = (f"Learned from {_plural(summary['transactions'], 'categorized transaction')} across "
-               f"{_plural(summary['merchants'], 'merchant')}. It also uses {summary['keywords']} seed keywords"
+    learned = (f"Learned from {_plural(summary['transactions'], 'transaction')} you labeled, across "
+               f"{_plural(summary['merchants'], 'merchant')}: categories you picked or accepted, your rules' and "
+               f"the old CSV's, never its own guesses. It also uses {summary['keywords']} seed keywords"
                + (f" and your {_plural(summary['rules'], 'rule')}." if summary["rules"] else "."))
     if summary["model"]:
         model = f"The model is on, trained on {_plural(summary['model_examples'], 'transaction')}."
@@ -416,7 +421,7 @@ def categorizer_status(summary, model_installed):
         model = ("The model is off because scikit-learn isn't installed. Your rules, past labels and keywords "
                  "still work.")
     else:
-        model = f"The model starts once you have {MIN_EXAMPLES} categorized transactions."
+        model = f"The model starts once you've labeled {MIN_EXAMPLES} transactions."
     return [html.P(learned, className="mb-1"), html.P(model, className="text-secondary small")]
 
 
@@ -490,8 +495,9 @@ def score_now(result):
     if result["prev_score"] is not None:
         before = month.replace(day=1) - dt.timedelta(days=1)
         details.append(f"{before:%B}, against the same target: {result['prev_score']}.")
-    if result["streak"] >= 2:
-        details.append(f"{result['streak']} months in a row at or under the target.")
+    hits = result.get("hits") or []
+    if len(hits) >= 2:
+        details.append(f"At or under the target in {sum(hit for _, hit in hits)} of the last {len(hits)} months.")
     if result["rides"] is not None:
         details.append(f"Rides in {month:%B}: ${result['rides']:,.0f}.")
     if result["so_far"] and result["as_of"]:

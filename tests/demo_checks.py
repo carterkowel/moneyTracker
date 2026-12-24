@@ -9,6 +9,7 @@ import base64
 import contextlib
 import datetime as dt
 import glob
+import json
 import os
 import sys
 import time
@@ -27,7 +28,7 @@ from core.demo import bank, generator, sandbox  # noqa: E402
 from support import BMO_CSV, DashClient, data_url, find_props, id_key, texts  # noqa: E402
 
 PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20", "/review",
-         "/tools/cards/yours", "/tools/whatif", "/merchant"]
+         "/tools/cards/yours", "/tools/whatif", "/merchant", "/help"]
 SERVER = app_module.app.server
 TODAY = dt.date.today()
 
@@ -270,6 +271,16 @@ def check_new_pages(client):
     page = client.visit("/merchant", "?" + urlencode({"name": name}))
     assert find_props(page, "merchant-category") is not None
     assert find_props(page, "merchant-merge") is None, "merging names isn't offered in the demo"
+
+    # Help starts from Demo Bank, and leaves out what only your own data has
+    page = client.visit("/help")
+    shown = json.dumps(page, ensure_ascii=False)
+    assert "Get a statement from Demo Bank" in shown and "Start over" in shown
+    assert not any(word in shown for word in ("BMO CashBack Mastercard", "backups", "desk gadget", "Copies"))
+    keys = [option["value"] for option in find_props(page, "help-checks")["options"]]
+    assert keys == ["bank", "gaps", "month", "yours", "split", "whatif", "merchant", "learn"]
+    out = client.call(("help-checks", "value"), {("help-checks", "value"): ["bank", "copies"]})
+    assert out["help-tally"]["children"] == "1 of 8 checked"
 
 
 def check_cleanup(visitors):

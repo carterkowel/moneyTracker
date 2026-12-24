@@ -42,24 +42,28 @@ class Prediction:
     suggestions: list = field(default_factory=list)  # up to 3 categories, best first
 
 
-def trusted(history, auto_threshold):
-    """Labels worth learning from: everything except guesses still waiting for your review."""
-    confidence = pd.to_numeric(history["confidence"], errors="coerce").fillna(0.0)
-    guessed = history["source"].isin(repo.GUESSED) & (confidence < auto_threshold)
-    return history[~guessed]
+def trusted(history):
+    """
+    Labels worth learning from: the ones you set. That's categories you
+    picked or accepted, your rules' and the old CSV's, never the
+    categorizer's own guesses, however sure it was. Otherwise one wrong
+    guess would teach it to make the same guess again, more surely.
+    """
+    return history[~history["source"].isin(repo.GUESSED)]
 
 
 class Categorizer:
     def __init__(self, history, rules=(), seeds=None, auto_threshold=AUTO_THRESHOLD, use_model=True):
         """
         Args:
-            history (pd.DataFrame): repo.labeled_history() or part of it.
+            history (pd.DataFrame): repo.labeled_history() or part of it. Only
+                the labels you set are learned from (see trusted()).
             rules (list[Rule]): Your rules, in the order they're tried.
             seeds (Seeds): The seed keywords.
             auto_threshold (float): How sure is sure enough to label without review.
             use_model (bool): Train the model (if scikit-learn is installed).
         """
-        history = trusted(history, auto_threshold)
+        history = trusted(history)
         self.auto_threshold = auto_threshold
         self.rules = list(rules)
         self.seeds = seeds

@@ -31,6 +31,8 @@ def personal_sections():
     """Merging merchant names, and copies: only with your own data."""
     return [
         dcc.ConfirmDialog(id="copies-confirm"),
+        dcc.ConfirmDialog(id="copies-one-confirm"),
+        dcc.Store(id="copies-one-key"),  # the set Keep one asked about, until you answer
         html.Section([
             html.H2("Merchant names"),
             html.P(["Banks print one shop several ways. Merge the names and every transaction, past and future, "

@@ -31,10 +31,10 @@ CARDS = {EVERYDAY: "Demo Everyday Visa", GROCERY: "Demo Grocery Mastercard"}
 # The two cards for the card comparison, in card_catalog.json's format. Made up.
 CATALOG_CARDS = (
     {"id": EVERYDAY, "name": "Demo Bank Everyday Visa", "short": "Demo Everyday Visa", "issuer": "Demo Bank",
-     "annual_fee": 0, "base": 1, "summary": "1% on everything",
+     "network": "visa", "annual_fee": 0, "base": 1, "summary": "1% on everything",
      "notes": ["A made-up card, for the demo."]},
     {"id": GROCERY, "name": "Demo Bank Grocery Mastercard", "short": "Demo Grocery Mastercard",
-     "issuer": "Demo Bank", "annual_fee": 0, "base": 0.5,
+     "issuer": "Demo Bank", "network": "mastercard", "annual_fee": 0, "base": 0.5,
      "tiers": [{"categories": ["groceries"], "rate": 2, "cap": 400, "per": "month"}],
      "summary": "2% groceries on the first $400 a month; 0.5% the rest",
      "notes": ["A made-up card, for the demo."]},

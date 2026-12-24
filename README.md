@@ -39,7 +39,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 
 ### Overview / Month in review
 - A page for each complete month, in a tab next to the dashboard. **‹** and **›** step through the months.
-- **The tiles:** that month's eating-out score, everyday spending against your typical month (travel and trips set aside, with what was set aside), and how many months in a row you stayed under your eating-out target.
+- **The tiles:** that month's eating-out score, everyday spending against your typical month (travel and trips set aside, with what was set aside), and how many of the last 12 months you were at or under your eating-out target, with a square for each month. One month over doesn't wipe out the rest. Settings shows the same count under the score.
 - **Compared with your typical month:** the categories in your habit pairs first (eating out, groceries, rides, transit), then your biggest others, with the rest as *Everything else*. The typical month is the middle of the 12 months up to the one reviewed. Only wants are colored as better or worse.
 - **Worth a look:** a subscription whose price went up, places you hadn't been to before (travel doesn't count), the biggest purchase, and refunds, each with the purchase it paid back when one fits (the same place and amount, within 120 days).
 - **A note for next month:** write one, and next month's review shows it back to you.
@@ -91,15 +91,17 @@ The home page. One row of filters (period, cards, categories, and what to group 
 ### Tools / Card comparison
 - Ranks credit cards by what you'd keep in a year, rewards less the annual fee, on your own spending for the period you pick.
 - Sorts your spending into the kinds cards reward: groceries, dining, food delivery, gas, transit, recurring bills, drugstores and so on. Merchant names come first (Safeway is a Sobeys-family store, Costco isn't counted as groceries), then your categories.
+- Knows which stores don't take every card. Costco and its gas bars take only Mastercard, and No Frills, Real Canadian Superstore, Loblaws, FreshCo, Food Basics and most other Loblaw grocery stores don't take Amex. A card those stores don't take earns nothing on what you spend there, so the best split puts that spending on a card they do take, and a pair that neither is taken at says so ("Costco takes neither card"). What your cards actually earned still counts every purchase they made.
 - Works month by month, so a cap like "3% on the first $500 a month" counts only in the months you go over it.
 - Shows what your cards earn the way you use them now, the best way to split your spending between the cards you hold, and the best pair of cards overall.
 - Type over any amount to try a what-if, and tick "First year" to count welcome offers and fee waivers. It leaves out offers you can't get, such as one only for people new to a bank whose card you hold.
 - A side-by-side table shows where each card earns, with how close you come to each cap, and the spending at which a fee card pays for itself.
-- Add a card of your own; it's kept in your browser.
-- The cards and their rates are in `src/config/card_catalog.json`, each with the page the rates came from and the date they were checked. Rates change, so check the issuer's site before applying. The kinds of spending, and which merchants and categories go in each, are in `src/config/reward_categories.json`.
+- Add a card of your own; it's kept in your browser. Pick its network (Visa, Mastercard or Amex) so the stores that don't take it are counted; leave it as *Not sure* and it's counted as taken everywhere.
+- The cards and their rates are in `src/config/card_catalog.json`, each with its network, the page the rates came from and the date they were checked. Rates change, so check the issuer's site before applying. The kinds of spending, which merchants and categories go in each, and which networks a store takes, are in `src/config/reward_categories.json`. Stores change what they take, so check yours.
+- With many kinds of spending (more than 13), the best split keeps a few small ones on the same card as the kind they're part of, such as food delivery with dining, so it stays quick.
 
 ### Tools / Card comparison / Your cards in use
-- A tab next to the comparison: which of the cards you hold to use for each kind of spending, and where to switch once a cap is used up ("Groceries, up to $500 a month: BMO CashBack, 3% back. Past $500, switch to Scotia Scene+").
+- A tab next to the comparison: which of the cards you hold to use for each kind of spending, and where to switch once a cap is used up ("Groceries, up to $500 a month: BMO CashBack, 3% back. Past $500, switch to Scotia Scene+"). It only picks a card the store takes, and says so for a store that takes only some cards, such as Costco. Paying at Costco with your only Mastercard isn't counted as a miss, even if another card earns more elsewhere.
 - **Missed:** what paying with another card cost you in the period, by kind of spending and card. Caps are counted the way the bank counts them: a monthly cap fills up through the month and starts again on the 1st, a yearly one through the calendar year.
 - Under each row are its purchases, latest first: the date, the place (linked to its page) and what it missed, so you can see where to reach for the other card.
 - The guide's way gives each capped rate the purchases that gain the most from it. A purchase that went past a cap partway on the right card isn't a miss, since a payment can't be split between cards.
@@ -130,7 +132,7 @@ The home page. One row of filters (period, cards, categories, and what to group 
 - **Tags:** each tag with how many transactions have it, their total and their dates, linked to its view on the Transactions page. Rename a tag (renaming it to one you have puts the two together) or delete it. Turn on **Not my spending** for a tag whose transactions aren't yours to count, such as work expenses that get paid back: totals, budgets, the 50/30/20 budget and the eating-out score leave them out.
 - **Rules:** "when the description has *jj bean*, set the category to *Restaurants*", optionally only on one card or for some amounts, or written as a regular expression. A new rule can also relabel the past transactions it matches, except ones you categorized yourself.
 - **Merchant names:** names that look like one merchant (`JJ BEAN COMMERCIAL DRIV` and `JJ BEAN COMMERCIAL DRIVE`), each with **Merge** and **Not the same**, a box to merge any names you pick, and the names you've merged, each of which can be taken apart again. Merges are saved in your data folder (see [Your data](#your-data)). Not in the demo.
-- **Copies:** transactions that are in your data twice, with a button to remove them (after a backup), and same-day, same-amount pairs with different names to check by hand. Mark one **They're different** and it stops showing up. Not in the demo.
+- **Copies:** transactions that are in your data twice, with a button to remove them (after a backup), and same-day, same-amount pairs with different names to check by hand. Mark one **They're different** and it stops showing up. If it's one purchase after all, **Keep one** says which transaction stays and which go, then keeps the one you labeled (or the oldest), after a backup; a category, note, tags or split you set on the others move to it. Not in the demo.
 - **Categorizer:** how sure it must be to label a transaction without asking you, what it has learned from, and a backtest of how well it does on your own data.
 - **Eating-out score:** your monthly target for eating out, and last month's score from 1 to 10. See [Spending score](#spending-score).
 
@@ -139,6 +141,15 @@ The home page. One row of filters (period, cards, categories, and what to group 
 ### Light or dark
 - The half-circle at the end of the navigation bar chooses **Light**, **Dark** or **Match the system**, the default, which follows your computer's setting, even when it changes while the page is open. The choice is kept in your browser.
 - The dark theme keeps every category's color, with three of them (Recreation/entertainment, Shopping and Miscellaneous) and the needs and wants blues made lighter so they stand out on the dark background. The colors were checked with a palette validator, for colour-blind viewers and for contrast, in both themes.
+
+---
+
+### Help
+- How to use the app, on one page, from **Help** in the navigation bar.
+- **Once or twice a month:** download your statements, import them, sort out the transactions it wasn't sure about, then see how the month went.
+- **Things to check:** the newer parts of the app, each with what to look for. Tick them off as you go; your browser remembers the ticks.
+- **Good to know:** short tips: trips, splitting a bill, work expenses, budgets, undo and backups, exporting, and starting the app.
+- In the demo, it starts from a Demo Bank statement and leaves out what only your own data has: backups, copies and the desk gadget.
 
 ---
 
@@ -153,7 +164,9 @@ Every new transaction gets a suggested category, how sure the categorizer is (0 
 
 When it's at least 85% sure, the transaction is labeled. From 50% up to that, it's labeled and put on the **To review** list. Below 50% it's left uncategorized, with its best suggestions on the list. The 85% can be changed in Settings.
 
-**The backtest** replays your last 12 months in order. For each month it learns only from the months before, then compares its suggestions with the categories you have now. It reports, for each threshold, how many transactions would have been labeled without asking you and how many of those were right. Run it from Settings, or from `src/`:
+It learns only from labels you set: categories you picked or accepted on the **To review** list, the ones your rules set, and the ones from the old CSV. It never learns from its own guesses, however sure it was, so a wrong guess can't teach it to make the same guess again more surely. Accept or fix a guess and it learns from it then.
+
+**The backtest** replays your last 12 months in order. For each month it learns only from the months before, then compares its suggestions with the categories you set. It reports, for each threshold, how many transactions would have been labeled without asking you and how many of those were right. Run it from Settings, or from `src/`:
 
 ```bash
 python -m core.categorize.backtest --months 12
@@ -247,7 +260,7 @@ The older way: a small server on this computer that the gadget asks, on your net
 - **Pandas** — transaction parsing and data wrangling.
 - **[PyMuPDF](https://pymupdf.readthedocs.io/)** — reads PDF statements.
 - **[scikit-learn](https://scikit-learn.org/)** (optional) — the categorizer's model.
-- **Bootstrap (via dash-bootstrap-components)** — responsive layout and styling.
+- **Bootstrap (via dash-bootstrap-components)** and **[Bootstrap Icons](https://icons.getbootstrap.com/)** — responsive layout, styling and icons. Both are served with the app from `src/assets/vendor` (with their MIT licenses), so pages don't load anything from another site.
 - **pytest** and **GitHub Actions** — the tests run on every push and pull request.
 
 ---
@@ -333,6 +346,7 @@ Set `MONEYTRACKER_MODE=demo` before the app is imported (on PythonAnywhere, in t
 ## Your data
 
 - Your transactions are stored in a SQLite database, `src/data/personal/moneytracker.db` (or in the folder `MONEYTRACKER_DATA_DIR` names). The folder is created on first run and is gitignored, so your data stays out of the repository.
+- The pages load nothing from other sites: the styles, icons and scripts are served by the app itself, so it works without an internet connection, and opening it tells no one else that you did.
 - Before every import, undo of an import, or merge of two categories, a copy of the database goes in the `backups` folder next to it. Editing makes a copy too, at most once every 10 minutes, so a burst of changes doesn't push out older copies. The newest 20 are kept. To restore one, stop the app and copy it over `moneytracker.db`.
 - **Export CSV** on the Transactions page downloads every transaction, for a spreadsheet or your own backups.
 - A database from an earlier version of the app is upgraded the first time the new version starts, after a copy is saved in `backups` (for example `…-before-upgrade-to-v4.db`, the version that added tags and splits; v3 added budgets and trips).

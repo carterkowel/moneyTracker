@@ -2,6 +2,8 @@
 Your cards in use (core/cards/wallet.py, /tools/cards/yours). The cards are
 made up, so the hand-worked answers don't change when real cards do.
 """
+from urllib.parse import urlencode
+
 import pandas as pd
 import pytest
 
@@ -82,6 +84,47 @@ def test_rates_before_and_past_a_cap():
     assert wallet.rate_for(grocer, "groceries", catalog, past_cap=True) == 0.5
     assert wallet.rate_for(grocer, "sobeys", catalog) == 3, "a store counts as its parent unless the card names it"
     assert wallet.rate_for(flat, "dining", catalog) == 1
+
+
+# ---------- Stores that don't take every card ----------
+
+PICKY = {"categories": [
+    *CATEGORIES["categories"][:-1],
+    {"key": "warehouse", "name": "Warehouse club", "note": "Takes only Mastercard", "within": "other",
+     "takes": ["mastercard"], "merchants": ["COSTCO"]},
+    CATEGORIES["categories"][-1],
+]}
+AMEX = {"id": "amex", "name": "Amex Card", "network": "amex", "base": 2}
+MASTERCARD = {"id": "mc", "name": "Mastercard Card", "network": "mastercard", "base": 1}
+WAREHOUSE_ROWS = [("2025-09-06", 200.0, "COSTCO WHOLESALE", "mc", "Groceries"),
+                  ("2025-09-07", 50.0, "CEDAR OUTFITTERS", "amex", "Shopping"),
+                  ("2025-10-07", 30.0, "PHO HOA", "mc", "Restaurants")]
+
+
+def picky_catalog():
+    return cat.build({"cards": [AMEX, MASTERCARD], "last_checked": "2026-12-13"}, PICKY)
+
+
+def test_a_store_that_takes_one_network_goes_on_a_card_it_takes():
+    w = wallet.compare(frame(WAREHOUSE_ROWS), MONTHS, picky_catalog())
+    assert w.primary.id == "amex", "2% on everything else"
+    assert {u.key: u.card.id for u in w.uses} == {"warehouse": "mc", "dining": "amex", "other": "amex"}
+    assert [(m.key, m.used, m.better) for m in w.missed] == [("dining", "mc", "amex")], \
+        "Costco on the Mastercard isn't a miss: Costco doesn't take the Amex"
+    assert w.best == pytest.approx(w.earned + 30 * 0.01)
+    assert wallet.taken(picky_catalog().card("mc"), "warehouse", picky_catalog())
+    assert not wallet.taken(picky_catalog().card("amex"), "warehouse", picky_catalog())
+
+
+def test_the_pages_say_why_a_store_goes_on_another_card(client, monkeypatch):
+    monkeypatch.setattr(cat, "load", picky_catalog)
+    repo.import_transactions([{"name": "a.csv", "card": None}], transactions(WAREHOUSE_ROWS))
+    words = texts(show(client))
+    at = words.index("Warehouse club")
+    assert words[at:at + 4] == ["Warehouse club", "Mastercard Card", "1% back", "Takes only Mastercard."]
+
+    page = client.visit("/merchant", "?" + urlencode({"name": "COSTCO WHOLESALE"}))
+    assert "Mastercard Card, 1%. Takes only Mastercard." in texts(page), "the merchant page's best card"
 
 
 # ---------- What paying with another card cost ----------

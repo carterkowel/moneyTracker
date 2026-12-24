@@ -37,7 +37,7 @@ def run(history=None, months=12, threshold=None, use_model=True):
         accuracy}}) and ran_at. None if there's under two months of history.
     """
     threshold = auto_threshold() if threshold is None else threshold
-    history = trusted(repo.labeled_history() if history is None else history, threshold)
+    history = trusted(repo.labeled_history() if history is None else history)  # checked against your labels only
     history = history.assign(month=history["date"].str[:7]).reset_index(drop=True)
     all_months = sorted(history["month"].unique())
     if len(all_months) < 2:

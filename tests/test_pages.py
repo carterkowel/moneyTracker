@@ -3,7 +3,9 @@ import builtins
 import glob
 import json
 import os
+from urllib.parse import urlsplit
 
+import dash
 import pytest
 
 from components.period_filter import MANUAL, period_ids, show_period_inputs
@@ -15,7 +17,7 @@ from support import (
     year_of_data,
 )
 
-PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20", "/tools/recurring"]
+PAGES = ["/", "/transactions", "/import", "/settings", "/tools/cards", "/tools/50_30_20", "/tools/recurring", "/help"]
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOWN, INLINE, HIDDEN = {"display": "block"}, {"display": "inline-block"}, {"display": "none"}
 NO_DATA = "No transactions yet. Upload a statement to get started."
@@ -309,8 +311,9 @@ def test_every_page_works_with_no_data(client):
     assert "Groceries" in texts(find_props(page, "categories-table"))
     assert "No rules yet" in text_of(find_props(page, "rules-table"))
     status = texts(find_props(page, "categorizer-status"))
-    assert status[0].startswith("Learned from 0 categorized transactions across 0 merchants.")
-    assert status[1] == f"The model starts once you have {categorize.MIN_EXAMPLES} categorized transactions."
+    assert status[0].startswith("Learned from 0 transactions you labeled, across 0 merchants: categories you picked "
+                                "or accepted, your rules' and the old CSV's, never its own guesses.")
+    assert status[1] == f"The model starts once you've labeled {categorize.MIN_EXAMPLES} transactions."
     assert find_props(page, "backtest-result")["children"] is None
 
     # The budget starts with typing your own numbers; the card comparison with amounts you type
@@ -322,6 +325,46 @@ def test_every_page_works_with_no_data(client):
     out = compare_cards(client, catalog, store, {**amounts, "groceries": 1000})
     assert "Your cards now" not in words(out["cards-ranking"])
     assert words(out["cards-ranking-note"]).endswith("on your what-if spending of $1,000 a year.")
+
+
+# ---------- Help ----------
+
+def hrefs(tree):
+    """Where every link in a serialized layout goes."""
+    if isinstance(tree, list):
+        return [href for item in tree for href in hrefs(item)]
+    if not isinstance(tree, dict):
+        return []
+    props = tree.get("props")
+    own = [props["href"]] if isinstance(props, dict) and isinstance(props.get("href"), str) else []
+    return own + [href for value in tree.values() for href in hrefs(value)]
+
+
+def test_help_says_how_to_use_the_app(client, monkeypatch):
+    from pages.help.components import DESK_GADGET
+
+    assert "/help" in hrefs(client.http.get("/_dash-layout").get_json()), "Help is in the navigation bar"
+    monkeypatch.delenv("MONEYTRACKER_MQTT_HOST", raising=False)
+    page = client.visit("/help")
+    shown = texts(page)
+    assert "How to use moneyTracker" in shown and "BMO CashBack Mastercard:" in shown
+    assert DESK_GADGET not in shown, "no gadget to send the score to"
+
+    # Every link goes to one of the app's pages
+    links = hrefs(page)
+    assert len(links) > 15
+    assert {urlsplit(href).path for href in links} <= {p["path"] for p in dash.page_registry.values()}
+
+    # The tick boxes are kept in the browser, and counted
+    checks = find_props(page, "help-checks")
+    keys = [option["value"] for option in checks["options"]]
+    assert keys == ["bmo", "gaps", "month", "yours", "split", "whatif", "merchant", "copies", "learn"]
+    assert (checks["persistence"], checks["persistence_type"], checks["value"]) == (True, "local", [])
+    out = client.call(("help-checks", "value"), {("help-checks", "value"): ["month", "bmo", "gone"]})
+    assert out["help-tally"]["children"] == "2 of 9 checked", "a key from an older version isn't counted"
+
+    monkeypatch.setenv("MONEYTRACKER_MQTT_HOST", "broker.example")
+    assert DESK_GADGET in texts(client.visit("/help"))
 
 
 # ---------- Importing ----------
