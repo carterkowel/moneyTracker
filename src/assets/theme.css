@@ -1565,3 +1565,199 @@ ul.mt-notes li + li {
 .mt-merchant-link:empty {
   display: none;
 }
+
+/* ---------- Help ---------- */
+
+/* The routine: a card for each step, with a small drawing of that part of the app */
+.mt-help-steps {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+.mt-help-steps > li {
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  border-radius: var(--mt-radius);
+  min-width: 0;
+  overflow: hidden;
+}
+.mt-help-step {
+  padding: 1rem 1rem 0.5rem;
+}
+.mt-help-step h3 {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+.mt-help-step ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.mt-help-step li {
+  margin-bottom: 0.5rem;
+}
+.mt-help-pic {
+  align-items: center;
+  background: var(--mt-surface-muted);
+  border-bottom: 1px solid var(--mt-border);
+  display: flex;
+  gap: 1rem;
+  height: 9rem;
+  justify-content: center;
+  padding: 1rem;
+}
+/* Statement files, tilted a little */
+.mt-help-file {
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  border-radius: 4px;
+  height: 5rem;
+  position: relative;
+  transform: rotate(-4deg);
+  width: 3.75rem;
+}
+.mt-help-file + .mt-help-file {
+  transform: rotate(4deg);
+}
+.mt-help-file::before {
+  background: repeating-linear-gradient(var(--mt-hairline) 0 4px, transparent 4px 10px);
+  content: "";
+  inset: 0.75rem 0.625rem 2rem;
+  position: absolute;
+}
+.mt-help-file b {
+  background: var(--mt-accent);
+  border-radius: 3px;
+  bottom: 0.5rem;
+  color: var(--mt-on-accent);
+  font-size: 0.8125rem;
+  left: 0.5rem;
+  line-height: 1;
+  padding: 0.25rem 0.375rem;
+  position: absolute;
+}
+/* A bit of a page: a file read on Import, a transaction to review */
+.mt-help-mini {
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  border-radius: var(--mt-radius);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  max-width: 16rem;
+  padding: 0.625rem 0.75rem;
+  width: 100%;
+}
+.mt-help-mini p {
+  margin: 0;
+}
+.mt-help-muted {
+  color: var(--mt-muted);
+}
+.mt-help-mini .mt-help-ok {
+  color: var(--mt-good);
+  margin-top: 0.25rem;
+}
+.mt-help-row {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+.mt-help-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.625rem;
+}
+.mt-help-chips span {
+  border: 1px solid var(--mt-accent-border);
+  border-radius: 999px;
+  color: var(--mt-accent);
+  padding: 0.125rem 0.5625rem;
+}
+.mt-help-chips .mt-help-on {
+  background: var(--mt-accent);
+  border-color: var(--mt-accent);
+  color: var(--mt-on-accent);
+}
+/* A year of months, stacked in the category colors, with the typical month dashed across */
+.mt-help-cols {
+  align-items: flex-end;
+  border-bottom: 1px solid var(--mt-muted);
+  display: flex;
+  gap: 6px;
+  height: 7rem;
+  max-width: 16rem;
+  position: relative;
+  width: 100%;
+}
+.mt-help-cols i {
+  background: linear-gradient(to top,
+    #5A8F29 0 34%, var(--mt-surface-muted) 0 calc(34% + 2px),
+    #C8553D 0 60%, var(--mt-surface-muted) 0 calc(60% + 2px),
+    #3A6EA5 0 82%, var(--mt-surface-muted) 0 calc(82% + 2px),
+    var(--mt-c-d4a017, #D4A017) 0);
+  border-radius: 3px 3px 0 0;
+  flex: 1;
+}
+.mt-help-cols::after {
+  border-top: 2px dashed var(--mt-text);
+  bottom: 64%;
+  content: "";
+  left: 0;
+  position: absolute;
+  right: 0;
+}
+.mt-help-typical {
+  bottom: calc(64% + 4px);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  position: absolute;
+  right: 0;
+}
+
+/* Things to check: a tick box each, in two columns on a wide screen */
+.mt-help-checks {
+  column-gap: 2.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  margin: 0.75rem 0 0.5rem;
+}
+.mt-help-checks .form-check {
+  align-items: flex-start;
+  border-top: 1px solid var(--mt-hairline);
+  display: flex;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.75rem 0;
+}
+.mt-help-checks .form-check-input {
+  flex: none;
+  float: none;
+  height: 1.25rem;
+  margin: 0.125rem 0 0;
+  width: 1.25rem;
+}
+.mt-help-checks .form-check-label {
+  cursor: pointer;
+}
+.mt-help-done {
+  color: var(--mt-muted);
+}
+.mt-help-where {
+  font-weight: 600;
+}
+
+/* Good to know: short tips in columns */
+.mt-help-tips {
+  display: grid;
+  gap: 1rem 2.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.mt-help-tips p {
+  margin: 0;
+}
+.mt-help-tip {
+  display: block;
+}

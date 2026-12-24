@@ -31,6 +31,7 @@ navbar = dbc.Navbar(
                             ],
                         ),
                         _link("Settings", "/settings"),
+                        _link("Help", "/help"),
                         theme.menu(),
                     ],
                     className="ms-auto",

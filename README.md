@@ -144,6 +144,15 @@ The home page. One row of filters (period, cards, categories, and what to group 
 
 ---
 
+### Help
+- How to use the app, on one page, from **Help** in the navigation bar.
+- **Once or twice a month:** download your statements, import them, sort out the transactions it wasn't sure about, then see how the month went.
+- **Things to check:** the newer parts of the app, each with what to look for. Tick them off as you go; your browser remembers the ticks.
+- **Good to know:** short tips: trips, splitting a bill, work expenses, budgets, undo and backups, exporting, and starting the app.
+- In the demo, it starts from a Demo Bank statement and leaves out what only your own data has: backups, copies and the desk gadget.
+
+---
+
 ## How categorizing works
 
 Every new transaction gets a suggested category, how sure the categorizer is (0 to 100%), and the reason. In order:
