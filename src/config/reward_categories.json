@@ -43,7 +43,7 @@
       "key": "no_amex_grocers",
       "name": "Grocers that don't take Amex",
       "phrase": "grocers that don't take Amex",
-      "note": "No Frills, Real Canadian Superstore, Loblaws, Food Basics and most other Loblaw grocery stores",
+      "note": "No Frills, Real Canadian Superstore, Loblaws and most other Loblaw grocery stores, plus Metro's Food Basics",
       "within": "groceries",
       "takes": ["visa", "mastercard"],
       "merchants": ["NO FRILLS", "NOFRILLS", "REAL CANADIAN SUPERSTORE", "REAL CDN SUPERSTORE", "RCSS",

@@ -1,4 +1,5 @@
 import dash
+import pandas as pd
 from dash import dcc, html
 
 from components.page_tabs import OVERVIEW, page_tabs
@@ -32,14 +33,15 @@ def layout(month=None, **kwargs):
     categories = repo.categories()
     config = load_habits()
     spend = trips.apply(repo.load_transactions(spending=True), repo.trips(), categories)
-    months = review.basis(m, available[0])
+    before = review.basis(m, available[0])  # the months the typical month comes from
+    months = pd.period_range(m - len(before), m, freq="M")  # those and the month itself
     window = spend[spend["Date"].dt.to_period("M").isin(months)]
     daily = review.everyday(window, config["set_aside"])
-    lines, total = review.compare(daily, m, months, categories, config["pairs"])
+    lines, total = review.compare(daily, m, before, categories, config["pairs"])
     aside = window.drop(daily.index)
     aside_month = float(aside.loc[aside["Date"].dt.to_period("M") == m, "Amount"].sum())
     set_aside = sorted(set(aside["Category"]))
-    pairs = habits(window, months, m, months, config["pairs"], categories["name"])
+    pairs = habits(window, months, m, before, config["pairs"], categories["name"])
     score = repo.month_score(m.start_time.date())
     look = review.worth_a_look(raw, m, note=repo.get_setting(review.note_key(m), ""), set_aside=config["set_aside"])
 

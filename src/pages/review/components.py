@@ -133,10 +133,18 @@ def _swatch(color):
     return html.Span(className="mt-swatch", style={"background": paint(color)}, **HIDDEN_ICON)
 
 
+def _typical_cell(line):
+    """The typical month's figure; a dash when there are no months before to compare with."""
+    if line.typical is None:
+        return html.Td("—", className="mt-num text-secondary")
+    return html.Td(fmt.money(line.typical, cents=False), className="mt-num")
+
+
 def _change_cell(line):
     change = line.change
     if change is None:
-        return html.Td("new" if line.month > 0 else "—", className="mt-num text-secondary")
+        new = line.month > 0 and line.typical is not None
+        return html.Td("new" if new else "—", className="mt-num text-secondary")
     points = round(change * 100)
     tone = ("mt-bad" if points > 0 else "mt-good" if points < 0 else "") if line.judged else ""
     return html.Td(fmt.percent(change, signed=True), className=f"mt-num {tone}".strip())
@@ -151,7 +159,7 @@ def compare_panel(lines, total, month, colors, pairs):
                      line.label], scope="row",
                     title=", ".join(line.categories) if line.name == EVERYTHING_ELSE else None),
             html.Td(fmt.money(line.month, cents=False), className="mt-num"),
-            html.Td(fmt.money(line.typical, cents=False), className="mt-num"),
+            _typical_cell(line),
             _change_cell(line),
         ])
         for line in lines
@@ -165,7 +173,7 @@ def compare_panel(lines, total, month, colors, pairs):
         html.Tbody(body),
         html.Tfoot(html.Tr([html.Th(total.label, scope="row"),
                             html.Td(fmt.money(total.month, cents=False), className="mt-num"),
-                            html.Td(fmt.money(total.typical, cents=False), className="mt-num"),
+                            _typical_cell(total),
                             _change_cell(total)])),
     ], className="mt-data-table")
 

@@ -53,10 +53,14 @@ def test_the_month_asked_for_or_the_latest():
     assert review.note_key(pd.Period("2026-11", freq="M")) == review.note_key("2026-11") == "review_note:2026-11"
 
 
-def test_the_typical_month_comes_from_the_year_up_to_the_month():
+def test_the_typical_month_comes_from_the_months_before():
     month = pd.Period("2026-11", freq="M")
-    assert [str(m) for m in review.basis(month, pd.Period("2025-01", freq="M"))][::11] == ["2025-12", "2026-11"]
-    assert [str(m) for m in review.basis(month, pd.Period("2026-09", freq="M"))] == ["2026-09", "2026-10", "2026-11"]
+    assert [str(m) for m in review.basis(month, pd.Period("2025-01", freq="M"), count=6)] == [
+        "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"], "not the month itself"
+    assert [str(m) for m in review.basis(month, pd.Period("2026-09", freq="M"), count=6)] == ["2026-09", "2026-10"]
+    assert len(review.basis(month, month, count=6)) == 0, "your first month has none before it"
+    assert len(review.basis(month, pd.Period("2020-01", freq="M"))) == score.load_config()["typical_months"], \
+        "as many as the eating-out score uses"
 
 
 def test_everyday_spending_leaves_out_travel_unless_its_all_there_is():
@@ -71,25 +75,26 @@ def test_everyday_spending_leaves_out_travel_unless_its_all_there_is():
 
 def test_the_habit_pairs_come_first_then_the_biggest_others():
     rows = spending({
-        "Restaurants": [100, 200, 300], "Groceries": [400, 400, 400], "Rides": [0, 50, 0], "Transit": [100, 100, 100],
+        "Restaurants": [100, 200, 300], "Groceries": [400, 400, 400], "Rides": [0, 0, 50], "Transit": [100, 100, 100],
         "Shopping": [300, 300, 0], "Recreation/entertainment": [50, 60, 70], "Wellbeing/Health Care": [20, 20, 20],
         "Miscellaneous": [10, 0, 30],
     })
-    months = pd.period_range("2026-01", "2026-03", freq="M")
-    lines, total = review.compare(rows, months[-1], months, CATEGORIES, PAIRS)
+    january, february, march = pd.period_range("2026-01", "2026-03", freq="M")
+    lines, total = review.compare(rows, march, pd.PeriodIndex([january, february]), CATEGORIES, PAIRS)
 
     assert [line.label for line in lines] == [
         "Eating out", "Groceries", "Rides", "Transit", "Shopping", "Recreation/entertainment", "Everything else"]
     by_label = {line.label: line for line in lines}
     eating = by_label["Eating out"]
-    assert (eating.month, eating.typical, eating.change, eating.judged) == (300, 200, 0.5, True)
+    assert (eating.month, eating.typical, eating.change, eating.judged) == (300, 150, 1.0, True), \
+        "against January and February, not March itself"
     assert by_label["Groceries"].change == 0 and not by_label["Groceries"].judged, "a need isn't judged"
-    assert by_label["Rides"].change is None, "no typical month to compare with"
+    assert (by_label["Rides"].typical, by_label["Rides"].change) == (0, None), "none in the months before: new"
     assert by_label["Shopping"].change == -1
     rest = by_label["Everything else"]
     assert rest.categories == ["Wellbeing/Health Care", "Miscellaneous"]
-    assert (rest.month, rest.typical, rest.judged) == (50, 30, False), "typical: the middle of 30, 20 and 50"
-    assert (total.month, total.typical) == (920, 980), "the middle of 980, 1,130 and 920"
+    assert (rest.month, rest.typical, rest.judged) == (50, 25, False), "typical: the middle of 30 and 20"
+    assert (total.month, total.typical) == (970, 1030), "the middle of 980 and 1,080"
 
 
 def test_one_category_left_over_keeps_its_name():
@@ -98,9 +103,18 @@ def test_one_category_left_over_keeps_its_name():
         "Shopping": [300, 300, 0], "Recreation/entertainment": [50, 60, 70], "Wellbeing/Health Care": [20, 20, 20],
     })
     months = pd.period_range("2026-01", "2026-03", freq="M")
-    lines, _ = review.compare(rows, months[-1], months, CATEGORIES, PAIRS)
+    lines, _ = review.compare(rows, months[-1], months[:-1], CATEGORIES, PAIRS)
     assert [line.name for line in lines][-1] == "Wellbeing/Health Care"
     assert review.EVERYTHING_ELSE not in [line.name for line in lines]
+
+
+def test_your_first_month_has_nothing_to_compare_with():
+    rows = spending({"Restaurants": [100, 0, 0], "Groceries": [400, 0, 0]})
+    january = pd.Period("2026-01", freq="M")
+    lines, total = review.compare(rows, january, review.basis(january, january), CATEGORIES, PAIRS)
+    assert [(line.label, line.month, line.typical, line.change) for line in lines] == [
+        ("Eating out", 100, None, None), ("Groceries", 400, None, None)]
+    assert (total.month, total.typical, total.change) == (500, None, None)
 
 
 # ---------- Worth a look ----------
@@ -241,8 +255,26 @@ def test_the_review_page(client):
     page = client.visit("/review", "?month=2025-01")
     words = texts(page)
     assert "January in review" in words and "‹ December" in words
+    assert "Nothing to compare with yet" in words, "the first month has no months before it"
     assert '"href": "/review?month=2025-02"' in text_of(page)
     assert find_props(page, "review-note-month")["data"] == "2025-02"
+
+
+def test_the_score_and_the_table_agree_on_the_typical_month(client, monkeypatch):
+    real = score.load_config()
+    monkeypatch.setattr(score, "load_config", lambda: {**real, "typical_months": 6})
+    # Eating out that grows through 2025, with none in September: counting December
+    # itself, or a different number of months, would give a different typical month
+    rows = [(f"2025-{m:02d}-12", 100.0 * m, "PHO HOA", "scotia_scene", "Restaurants") for m in range(1, 13) if m != 9]
+    rows += [(f"2025-{m:02d}-28", 400.0, "SAFEWAY", "scotia_scene", "Groceries") for m in range(1, 13)]  # to December's end
+    repo.import_transactions(FILES, transactions(rows))
+    assert repo.month_score(dt.date(2025, 12, 1))["typical"] == 750, "the middle of 600, 700, 800, 0, 1,000, 1,100"
+
+    words = texts(client.visit("/review", "?month=2025-12"))
+    assert "$1,200 against your typical month, $750." in words, "the score tile"
+    row = words.index("Eating out")
+    assert words[row:row + 4] == ["Eating out", "$1,200", "$750", "+60%"], "the table"
+    assert "39% above your typical month ($1,150)" in words, "everyday spending, from the same six months"
 
 
 def test_a_note_for_next_month(client):

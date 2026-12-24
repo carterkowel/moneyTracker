@@ -93,7 +93,8 @@ def file_summary(index, f, rows):
         refunds = ", ".join(f"{r['description']} -${-r['amount']:,.2f}" for r in f["refunds"][:3])
         more = f" and {len(f['refunds']) - 3} more" if len(f["refunds"]) > 3 else ""
         checks.append(html.Div(f"Kept {_plural(len(f['refunds']), 'refund')}, which lower your spending: {refunds}{more}"))
-        checks.append(html.Div(REFUND_HINT, className="text-secondary"))
+        if not settings.DEMO_MODE:  # the demo's visitors can't edit the app's files
+            checks.append(html.Div(REFUND_HINT, className="text-secondary"))
     if f.get("skipped"):
         checks.append(html.Div(f"Left out {_plural(f['skipped'], 'payment')} and reward credits "
                                f"(${f['skipped_total']:,.2f})"))

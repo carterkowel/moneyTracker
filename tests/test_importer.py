@@ -2,10 +2,13 @@
 import json
 
 import pytest
+from plotly.utils import PlotlyJSONEncoder
 
+from config import settings
 from core import importer, repo
 from core.parsers import StatementError
-from support import BMO_CSV, BMO_CSV_EMPTY, BMO_PDF_LINES, SCOTIA_CSV, data_url, make_pdf
+from pages.import_statements.components import file_summary
+from support import BMO_CSV, BMO_CSV_EMPTY, BMO_PDF_LINES, SCOTIA_CSV, data_url, make_pdf, texts
 
 
 def read_one(raw, name, mime="text/csv"):
@@ -44,6 +47,21 @@ def test_refunds_are_kept_and_payments_left_out(data_dir):
     assert "Kept 1 refund(s)" in text and "AMAZON.CA RETURN" in text
     assert "Left out 2 payment(s) and reward credit(s) totaling $525.00." in text
     assert "statement_rules.json" in text, "says how to treat a refund as a payment instead"
+
+
+def test_the_demo_doesnt_ask_visitors_to_edit_a_file(monkeypatch):
+    f = {"name": "demo.csv", "format": "Demo Bank CSV", "period_start": "2026-11-16", "period_end": "2026-12-15",
+         "card": "scotia_scene", "refunds": [{"date": "2026-11-20", "description": "CEDAR OUTFITTERS", "amount": -80.0}]}
+    rows = [{"Amount": -80.0}, {"Amount": 25.0}]
+
+    def card_text():
+        return texts(json.loads(json.dumps(file_summary(0, f, rows), cls=PlotlyJSONEncoder)))
+
+    assert importer.REFUND_HINT in card_text(), "your own copy says how to treat a refund as a payment"
+    monkeypatch.setattr(settings, "DEMO_MODE", True)
+    words = card_text()
+    assert any(w.startswith("Kept 1 refund") and "CEDAR OUTFITTERS -$80.00" in w for w in words), "still listed"
+    assert importer.REFUND_HINT not in words, "the demo's visitors can't edit src/config/statement_rules.json"
 
 
 def test_pdf_summary_mentions_the_subtotal(data_dir):
